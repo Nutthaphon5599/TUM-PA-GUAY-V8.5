@@ -1,4 +1,4 @@
-const VERSION = "v911-logo90";
+const VERSION = "v911-logo90-clean";
 const STATIC_CACHE = `tpg-static-${VERSION}`;
 const IMAGE_CACHE = `tpg-images-${VERSION}`;
 const CORE = [
