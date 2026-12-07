@@ -1,10 +1,10 @@
-const VERSION = "v911-logo90-clean";
+const VERSION = "v912-darkprint";
 const STATIC_CACHE = `tpg-static-${VERSION}`;
 const IMAGE_CACHE = `tpg-images-${VERSION}`;
 const CORE = [
   "./", "./index.html", "./admin.html", "./pos.html", "./reports.html",
-  "./style.css", "./admin.css", "./pos.css?v=911", "./reports.css",
-  "./app.js", "./admin.js", "./pos.js?v=911", "./reports.js", "./stability.js",
+  "./style.css", "./admin.css", "./pos.css?v=912", "./reports.css",
+  "./app.js", "./admin.js", "./pos.js?v=912", "./reports.js", "./stability.js",
   "./config.js", "./logo.png", "./manifest.webmanifest"
 ];
 
