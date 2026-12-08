@@ -1,10 +1,10 @@
-const VERSION = "v914-darkprint-totalsmall";
+const VERSION = "v915-darkprint-totalsmall-ce";
 const STATIC_CACHE = `tpg-static-${VERSION}`;
 const IMAGE_CACHE = `tpg-images-${VERSION}`;
 const CORE = [
   "./", "./index.html", "./admin.html", "./pos.html", "./reports.html",
   "./style.css", "./admin.css", "./pos.css?v=914", "./reports.css",
-  "./app.js", "./admin.js", "./pos.js?v=914", "./reports.js", "./stability.js",
+  "./app.js", "./admin.js", "./pos.js?v=915", "./reports.js", "./stability.js",
   "./config.js", "./logo.png", "./manifest.webmanifest"
 ];
 

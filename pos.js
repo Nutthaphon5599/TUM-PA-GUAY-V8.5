@@ -322,7 +322,7 @@ function showReceipt(order,t,mode='paid'){
   $('#rReceiptTitle').textContent=pending?'CHECK BILL / ບິນກວດສອບກ່ອນຄິດເງິນ':'RECEIPT / ໃບບິນຮັບເງິນ';
   $('#rPendingNotice').hidden=!pending;
   $('#rOrderNo').textContent=order.order_number;
-  $('#rDate').textContent=new Date(order.closed_at||Date.now()).toLocaleString();
+  $('#rDate').textContent=new Date(order.closed_at||Date.now()).toLocaleString('en-GB',{calendar:'gregory',numberingSystem:'latn',timeZone:'Asia/Vientiane',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).replace(',','');
   $('#rTable').textContent=order.table_number||'Takeaway';
   $('#rItems').innerHTML=cart.map(x=>`<tr><td>${x.item_name}</td><td>${x.quantity}</td><td>${money(x.unit_price*x.quantity)}</td></tr>`).join('');
   $('#rSubtotal').textContent=money(t.subtotal);
