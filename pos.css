@@ -111,3 +111,5 @@
   .pos-header nav{overflow-wrap:anywhere;}
 }
 [hidden]{display:none!important;}
+
+.batch-open{width:100%;padding:13px;border-radius:10px;margin:10px 0;font-size:16px;font-weight:700}.batch-card{max-height:90dvh;overflow:auto;width:min(530px,94vw)}.batch-controls{display:flex;gap:8px;flex-wrap:wrap}.batch-controls button{flex:1;padding:12px;border:1px solid #ddd;border-radius:8px}.batch-list{max-height:42dvh;overflow:auto;margin:12px 0}.batch-card .batch-row{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid #ddd;border-radius:8px;margin:5px 0}.batch-row input{width:22px;height:22px;flex-shrink:0}.batch-row b{margin-left:auto}.batch-card button:disabled{opacity:.5}

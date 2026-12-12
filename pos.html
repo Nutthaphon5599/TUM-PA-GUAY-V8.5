@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>Tum Pa Guay POS V9.1</title>
-  <link rel="stylesheet" href="pos.css?v=914"><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#062d20">
+  <link rel="stylesheet" href="pos.css?v=917"><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#062d20">
 </head>
 <body>
 <header class="pos-header">
@@ -58,6 +58,7 @@
 
     <section id="view-tables" class="view">
       <div class="section-head"><div><h2>ຈັດການຕູບ</h2><p>ເລີ່ມຕົ້ນ 90 ຕູບ ແລະ ສາມາດເພີ່ມ/ຫຼຸດໄດ້</p></div><button id="refreshTables">Refresh</button></div>
+      <button id="batchOpen" type="button" class="primary batch-open">🖨️ ພິມບິນຫຼາຍຕູບ</button>
       <div class="table-manager">
         <div class="table-stat total"><small>ຈຳນວນຕູບທັງໝົດ</small><strong id="activeTableCount">0</strong></div>
         <div class="table-stat busy-stat"><small>ກຳລັງໃຊ້ງານ</small><strong id="busyTableCount">0</strong></div>
@@ -73,6 +74,7 @@
   </section>
 </main>
 
+<div id="batchModal" class="modal" hidden><div class="modal-card batch-card" role="dialog" aria-modal="true" aria-labelledby="batchTitle"><button id="batchClose" class="modal-close" type="button">×</button><h2 id="batchTitle">ພິມບິນຫຼາຍຕູບ</h2><p>ເລືອກບິນທີ່ບັນທຶກແລ້ວ • ບໍ່ປິດບິນ</p><div class="batch-controls"><button id="batchAll" type="button">ເລືອກທັງໝົດ</button><button id="batchNone" type="button">ຍົກເລີກການເລືອກ</button></div><div id="batchList" class="batch-list"></div><p id="batchCount"></p><p id="batchStatus" role="status"></p><div class="batch-controls"><button id="batchDirect" class="primary" type="button">SL-253 / QZ Tray</button><button id="batchBrowser" type="button">Browser Print</button></div></div></div>
 <div id="checkoutModal" class="modal" hidden aria-hidden="true">
   <div class="modal-card" role="dialog" aria-modal="true"><button id="checkoutCloseBtn" class="modal-close" type="button">×</button><h2>ຮັບຊຳລະເງິນ</h2>
     <p class="pay-total">ຍອດຊຳລະ <strong id="payTotal">0 ກີບ</strong></p>
@@ -110,8 +112,8 @@
       <span id="rChangeRow" hidden>Change: <b id="rChange"></b></span>
     </div>
     <table><thead><tr><th>Item</th><th>Qty</th><th>Amount</th></tr></thead><tbody id="rItems"></tbody></table>
-    <div class="receipt-totals"><p><span>Subtotal</span><b id="rSubtotal"></b></p><p><span>Discount</span><b id="rDiscount"></b></p><p><span>VAT</span><b id="rVat"></b></p><p class="grand"><span>Grand Total</span><b id="rTotal"></b></p></div><p class="thanks">ຂອບໃຈທີ່ມາອຸດໜູນ • Thank you</p>
+    <div class="receipt-totals"><p><span>Subtotal</span><b id="rSubtotal"></b></p><p><span>Discount</span><b id="rDiscount"></b></p><p><span id="rVatLabel">VAT</span><b id="rVat"></b></p><p class="grand"><span>Grand Total</span><b id="rTotal"></b></p></div><p class="thanks">ຂອບໃຈທີ່ມາອຸດໜູນ • Thank you</p>
   </div>
 </section>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="https://cdn.jsdelivr.net/npm/qz-tray@2.2.5/qz-tray.js"></script><script src="config.js"></script><script src="stability.js"></script><script src="pos.js?v=915"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="https://cdn.jsdelivr.net/npm/qz-tray@2.2.5/qz-tray.js"></script><script src="config.js"></script><script src="stability.js"></script><script src="pos.js?v=917"></script>
 <script>if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("service-worker.js").catch(console.error))}</script></body></html>
