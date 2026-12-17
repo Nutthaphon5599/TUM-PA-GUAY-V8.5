@@ -1,10 +1,10 @@
-const VERSION = "v919-move-table";
+const VERSION = "v920-compact-actions";
 const STATIC_CACHE = `tpg-static-${VERSION}`;
 const IMAGE_CACHE = `tpg-images-${VERSION}`;
 const CORE = [
   "./", "./index.html", "./admin.html", "./pos.html", "./reports.html",
-  "./style.css", "./admin.css", "./pos.css?v=919", "./reports.css",
-  "./app.js", "./admin.js", "./pos.js?v=919", "./reports.js", "./stability.js",
+  "./style.css", "./admin.css", "./pos.css?v=920", "./reports.css",
+  "./app.js", "./admin.js", "./pos.js?v=920", "./reports.js", "./stability.js",
   "./config.js", "./logo.png", "./manifest.webmanifest"
 ];
 

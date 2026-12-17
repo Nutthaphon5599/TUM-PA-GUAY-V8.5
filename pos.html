@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>Tum Pa Guay POS V9.1</title>
-  <link rel="stylesheet" href="pos.css?v=919"><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#062d20">
+  <link rel="stylesheet" href="pos.css?v=920"><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#062d20">
 </head>
 <body>
 <header class="pos-header">
@@ -58,8 +58,10 @@
 
     <section id="view-tables" class="view">
       <div class="section-head"><div><h2>ຈັດການຕູບ</h2><p>ເລີ່ມຕົ້ນ 90 ຕູບ ແລະ ສາມາດເພີ່ມ/ຫຼຸດໄດ້</p></div><button id="refreshTables">Refresh</button></div>
-      <button id="batchOpen" type="button" class="primary batch-open">🖨️ ພິມບິນຫຼາຍຕູບ</button>
-      <button id="moveOpen" type="button" class="primary batch-open">⇄ ຍ້າຍຕູບ</button>
+      <div class="action-shortcuts">
+        <button id="batchOpen" type="button" class="primary batch-open">🖨️ ພິມບິນຫຼາຍຕູບ</button>
+        <button id="moveOpen" type="button" class="primary batch-open">⇄ ຍ້າຍຕູບ</button>
+      </div>
       <div class="table-manager">
         <div class="table-stat total"><small>ຈຳນວນຕູບທັງໝົດ</small><strong id="activeTableCount">0</strong></div>
         <div class="table-stat busy-stat"><small>ກຳລັງໃຊ້ງານ</small><strong id="busyTableCount">0</strong></div>
@@ -117,5 +119,5 @@
     <div class="receipt-totals"><p><span>Subtotal</span><b id="rSubtotal"></b></p><p><span>Discount</span><b id="rDiscount"></b></p><p><span id="rVatLabel">VAT</span><b id="rVat"></b></p><p class="grand"><span>Grand Total</span><b id="rTotal"></b></p></div><p class="thanks">ຂອບໃຈທີ່ມາອຸດໜູນ • Thank you</p>
   </div>
 </section>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="https://cdn.jsdelivr.net/npm/qz-tray@2.2.5/qz-tray.js"></script><script src="config.js"></script><script src="stability.js"></script><script src="pos.js?v=919"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="https://cdn.jsdelivr.net/npm/qz-tray@2.2.5/qz-tray.js"></script><script src="config.js"></script><script src="stability.js"></script><script src="pos.js?v=920"></script>
 <script>if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("service-worker.js").catch(console.error))}</script></body></html>
