@@ -117,3 +117,6 @@
 
 /* V9.1 table transfer dialog */
 .move-card select{width:100%;min-width:0}.move-card #moveStatus,.move-card #moveSummary{overflow-wrap:anywhere}.move-card #moveConfirm:disabled{opacity:.5}.move-card #moveConfirm{width:100%}
+
+/* V9.1: highlight the last added cart item without changing bill order. */
+@media screen{#cartItems .cart-row.cart-just-added{background:#e5f4eb;box-shadow:inset 3px 0 0 #16824f;border-radius:6px}}

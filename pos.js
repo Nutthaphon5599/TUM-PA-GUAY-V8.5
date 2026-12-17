@@ -192,7 +192,21 @@ function renderMenus(){
 }
 let menuSearchTimer=0;$('#menuSearch').oninput=()=>{clearTimeout(menuSearchTimer);menuSearchTimer=setTimeout(renderMenus,60)};$('#categoryFilter').onchange=renderMenus;
 function pulseCartButton(){if(!cartToggleBtn)return;cartToggleBtn.classList.remove('cart-pulse');void cartToggleBtn.offsetWidth;cartToggleBtn.classList.add('cart-pulse');setTimeout(()=>cartToggleBtn.classList.remove('cart-pulse'),380)}
-function addToCart(m){if(orderSaving||tableSwitching)return;const found=cart.find(x=>x.menu_item_id===m.id&&!x.variant);if(found)found.quantity++;else cart.push({menu_item_id:m.id,item_name:m.name_lo||m.name_th||m.name_en,unit_price:Number(m.price),quantity:1,variant:null,note:''});renderCart();if(window.innerWidth<=760)pulseCartButton()}
+function addToCart(m){if(orderSaving||tableSwitching)return;let item=cart.find(x=>x.menu_item_id===m.id&&!x.variant);if(item)item.quantity++;else{item={menu_item_id:m.id,item_name:m.name_lo||m.name_th||m.name_en,unit_price:Number(m.price),quantity:1,variant:null,note:''};cart.push(item)}renderCart();revealAddedCartItem(item);if(window.innerWidth<=760)pulseCartButton()}
+// Reveal only the item just added; never scroll the catalog or the whole page.
+let addedCartRow=null,addedCartTimer=0;
+function revealAddedCartItem(item){
+  const host=$('#cartItems'),row=cartRows.get(item)?.row;
+  if(!host||!row||row.parentElement!==host||!host.clientHeight)return;
+  if(addedCartRow)addedCartRow.classList.remove('cart-just-added');
+  clearTimeout(addedCartTimer);
+  addedCartRow=row;row.classList.add('cart-just-added');
+  const viewport=host.getBoundingClientRect(),bounds=row.getBoundingClientRect();
+  const top=viewport.top+host.clientTop,bottom=top+host.clientHeight;
+  if(bounds.height>host.clientHeight||bounds.top<top)host.scrollTop+=bounds.top-top;
+  else if(bounds.bottom>bottom)host.scrollTop+=bounds.bottom-bottom;
+  addedCartTimer=setTimeout(()=>{row.classList.remove('cart-just-added');if(addedCartRow===row)addedCartRow=null},1600);
+}
 function changeQty(i,d){if(orderSaving||tableSwitching)return;if(!cart[i])return;cart[i].quantity+=d;if(cart[i].quantity<=0)cart.splice(i,1);renderCart()}
 function totals(){
   const itemTotal=cart.reduce((sum,x)=>sum+x.unit_price*x.quantity,0);
