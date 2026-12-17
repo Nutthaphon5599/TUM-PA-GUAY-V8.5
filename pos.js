@@ -191,7 +191,8 @@ function renderMenus(){
   });
 }
 let menuSearchTimer=0;$('#menuSearch').oninput=()=>{clearTimeout(menuSearchTimer);menuSearchTimer=setTimeout(renderMenus,60)};$('#categoryFilter').onchange=renderMenus;
-function pulseCartButton(){if(!cartToggleBtn)return;cartToggleBtn.classList.remove('cart-pulse');void cartToggleBtn.offsetWidth;cartToggleBtn.classList.add('cart-pulse');setTimeout(()=>cartToggleBtn.classList.remove('cart-pulse'),380)}
+let cartPulseTimer=0;
+function pulseCartButton(){if(!cartToggleBtn)return;clearTimeout(cartPulseTimer);cartToggleBtn.classList.add('cart-pulse');cartPulseTimer=setTimeout(()=>cartToggleBtn.classList.remove('cart-pulse'),380)}
 function addToCart(m){if(orderSaving||tableSwitching)return;let item=cart.find(x=>x.menu_item_id===m.id&&!x.variant);if(item)item.quantity++;else{item={menu_item_id:m.id,item_name:m.name_lo||m.name_th||m.name_en,unit_price:Number(m.price),quantity:1,variant:null,note:''};cart.push(item)}renderCart();revealAddedCartItem(item);if(window.innerWidth<=760)pulseCartButton()}
 // Reveal only the item just added; never scroll the catalog or the whole page.
 let addedCartRow=null,addedCartTimer=0;
@@ -519,7 +520,21 @@ initSession();
 // V8.2 responsive cart drawer
 const cartPanel=$('#cartPanel'),cartToggleBtn=$('#cartToggleBtn'),cartCloseBtn=$('#cartCloseBtn');
 function setCartOpen(open){document.body.classList.toggle('cart-open',open);cartToggleBtn.setAttribute('aria-expanded',String(open));if(open)cartPanel.scrollTop=0}
-cartToggleBtn.onclick=()=>setCartOpen(!document.body.classList.contains('cart-open'));
+cartToggleBtn.onclick=e=>{e.stopPropagation();setCartOpen(true)};
+// A visible cart bar owns its entire touch area, even if a browser retargets a tap.
+function tapWithinCartBar(e){
+  if(window.innerWidth>1180||!cartToggleBtn.getClientRects().length)return false;
+  const r=cartToggleBtn.getBoundingClientRect();
+  return r.width>0&&r.height>0&&e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom;
+}
+document.addEventListener('click',e=>{
+  if(window.innerWidth>1180||!(e.target instanceof Element)||!e.target.closest('#menuGrid .menu-card'))return;
+  const isOpen=document.body.classList.contains('cart-open');
+  const hitsBar=!isOpen&&tapWithinCartBar(e);
+  if(!isOpen&&!hitsBar)return;
+  e.preventDefault();e.stopImmediatePropagation();
+  if(hitsBar)setCartOpen(true);
+},true);
 cartCloseBtn.onclick=()=>setCartOpen(false);
 document.addEventListener('keydown',e=>{if(e.key==='Escape')setCartOpen(false)});
 window.addEventListener('resize',()=>{if(window.innerWidth>1180)setCartOpen(false)});

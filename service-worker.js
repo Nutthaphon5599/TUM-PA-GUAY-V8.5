@@ -1,10 +1,10 @@
-const VERSION = "v923-cart-focus";
+const VERSION = "v924-cart-touch-fix";
 const STATIC_CACHE = `tpg-static-${VERSION}`;
 const IMAGE_CACHE = `tpg-images-${VERSION}`;
 const CORE = [
   "./", "./index.html", "./admin.html", "./pos.html", "./reports.html",
-  "./style.css", "./admin.css", "./pos.css?v=923", "./reports.css?v=921",
-  "./app.js", "./admin.js", "./pos.js?v=923", "./reports.js?v=922", "./stability.js",
+  "./style.css", "./admin.css", "./pos.css?v=924", "./reports.css?v=921",
+  "./app.js", "./admin.js", "./pos.js?v=924", "./reports.js?v=922", "./stability.js",
   "./config.js", "./logo.png", "./manifest.webmanifest"
 ];
 
