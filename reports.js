@@ -3,7 +3,7 @@ const cfg=window.TPG_CONFIG,$=s=>document.querySelector(s),money=n=>`${Math.roun
 let client=null,user=null,orders=[],payments=[],items=[],categories=[],menus=[],selectedCategory="all";
 const configured=()=>cfg?.SUPABASE_URL?.startsWith("https://")&&!String(cfg?.SUPABASE_ANON_KEY||"").includes("PASTE_");
 if(configured())client=window.TPG_STABILITY.createClient(cfg.SUPABASE_URL,cfg.SUPABASE_ANON_KEY);else $("#loginStatus").textContent="ກະລຸນາກວດສອບ config.js";
-function isoDate(d){return d.toISOString().slice(0,10)}
+function isoDate(d){return new Date(d.getTime()+7*3600000).toISOString().slice(0,10)}
 function displayDate(iso){
   const m=String(iso||"").match(/^(\d{4})-(\d{2})-(\d{2})$/);
   return m?`${m[3]}/${m[2]}/${m[1]}`:"";
@@ -29,19 +29,20 @@ function localStart(v){return new Date(v+"T00:00:00+07:00").toISOString()}
 function localEnd(v){return new Date(v+"T23:59:59.999+07:00").toISOString()}
 function normalize(v){return String(v||"").trim().toLocaleLowerCase().replace(/\s+/g," ")}
 function setToday(){const d=new Date();$("#dateFrom").value=$("#dateTo").value=isoDate(d);syncDateDisplay("#dateFrom");syncDateDisplay("#dateTo")}
-function setMonth(){const d=new Date();$("#dateFrom").value=isoDate(new Date(d.getFullYear(),d.getMonth(),1));$("#dateTo").value=isoDate(d);syncDateDisplay("#dateFrom");syncDateDisplay("#dateTo")}
+function setMonth(){const d=new Date();$("#dateFrom").value=isoDate(d).slice(0,7)+"-01";$("#dateTo").value=isoDate(d);syncDateDisplay("#dateFrom");syncDateDisplay("#dateTo")}
 setupDateControl("#dateFrom","#dateFromPicker");setupDateControl("#dateTo","#dateToPicker");setMonth();$("#todayBtn").onclick=()=>{setToday();loadReport()};$("#monthBtn").onclick=()=>{setMonth();loadReport()};
-async function enter(u){user=u;$("#login").hidden=true;$("#app").hidden=false;$("#logout").hidden=false;$("#userEmail").textContent=u.email||"";await loadMenuMetadata();await loadReport()}
+async function enter(u){user=u;$("#login").hidden=true;$("#app").hidden=false;$("#logout").hidden=false;$("#userEmail").textContent=u.email||"";await loadReport()}
 async function init(){if(!client)return;const session=await window.TPG_STABILITY.ensureSession();if(session)await enter(session.user)}
 $("#loginBtn").onclick=async()=>{const {data,error}=await client.auth.signInWithPassword({email:$("#email").value.trim(),password:$("#password").value});if(error)$("#loginStatus").textContent=error.message;else enter(data.user)};
 $("#logout").onclick=async()=>{await client.auth.signOut();location.reload()};
+let metadataPromise=null, menuNames=new Map(), menuPrefixes=[], factsCache=null;
 async function loadMenuMetadata(){
   const [c,m]=await Promise.all([
     client.from("categories").select("id,slug,name_lo,name_en,sort_order,active").eq("active",true).order("sort_order"),
     client.from("menu_items").select("id,category_id,name_lo,name_th,name_en")
   ]);
   if(c.error)throw c.error;if(m.error)throw m.error;
-  categories=c.data||[];menus=m.data||[];renderCategoryTabs();
+  categories=c.data||[];menus=m.data||[];menuNames=new Map();menuPrefixes=[];for(const m of menus){for(const n0 of [m.name_lo,m.name_th,m.name_en]){const n=normalize(n0);if(!n)continue;if(!menuNames.has(n))menuNames.set(n,m);menuPrefixes.push({m,n})}}menuPrefixes.sort((a,b)=>b.n.length-a.n.length);
 }
 function renderCategoryTabs(){
   const tabs=[{id:"all",name_lo:"ທັງໝົດ"},...categories];
@@ -49,25 +50,56 @@ function renderCategoryTabs(){
   $("#categoryTabs").querySelectorAll("button").forEach(b=>b.onclick=()=>{selectedCategory=b.dataset.category;renderTopMenu();renderCategoryTabs()});
 }
 function menuForItemName(itemName){
-  const name=normalize(itemName);
-  let exact=menus.find(m=>[m.name_lo,m.name_th,m.name_en].some(x=>normalize(x)===name));
-  if(exact)return exact;
-  const candidates=menus.flatMap(m=>[m.name_lo,m.name_th,m.name_en].filter(Boolean).map(n=>({m,n:normalize(n)}))).filter(x=>x.n&&name.startsWith(x.n)).sort((a,b)=>b.n.length-a.n.length);
-  return candidates[0]?.m||null;
+  const name=normalize(itemName);return menuNames.get(name)||menuPrefixes.find(x=>name.startsWith(x.n))?.m||null;
 }
 function itemFacts(){
-  return items.map(x=>{const menu=menuForItemName(x.item_name);return {...x,category_id:menu?.category_id||"unknown",menu_name:menu?.name_lo||x.item_name||"Unknown"}});
+  if(!factsCache)factsCache=items.map(x=>{const menu=menuForItemName(x.item_name);return {...x,category_id:menu?.category_id||"unknown",menu_name:menu?.name_lo||x.item_name||"Unknown"}});
+  return factsCache;
 }
-async function fetchPages(build){const result=[];for(let start=0;;start+=100){const {data,error}=await build().range(start,start+99);if(error)throw error;result.push(...(data||[]));if((data||[]).length<100)return result}}
+let reportSequence=0, pendingKey=null, loadedFilters=null;
+const obsolete=()=>new Error("Obsolete report");
+function assertCurrent(token){if(token!==reportSequence)throw obsolete()}
+function uniqueRows(rows){return [...new Map(rows.map(r=>[r.id,r])).values()]}
+async function fetchPages(build,token){
+  const result=[],size=500;
+  for(let start=0;;start+=size){assertCurrent(token);const {data,error}=await build().range(start,start+size-1);assertCurrent(token);if(error)throw error;result.push(...(data||[]));if((data||[]).length<size)return uniqueRows(result)}
+}
+function setReportBusy(busy){
+  $("#loadBtn").textContent=busy?"Loading...":"Load report";
+  for(const id of ["#exportCsv","#backupJson"])$(id).disabled=busy||!loadedFilters;
+}
 async function loadReport(){
+  let token;
   try{
-    if(!syncDateInput("#dateFrom")||!syncDateInput("#dateTo"))throw new Error("ກະລຸນາໃສ່ວັນທີແບບ DD/MM/YYYY");const from=$("#dateFrom").value,to=$("#dateTo").value;if(!from||!to)throw new Error("ກະລຸນາເລືອກວັນທີ");
-    let q=client.from("orders").select("*").eq("status","paid").gte("closed_at",localStart(from)).lte("closed_at",localEnd(to)).order("closed_at",{ascending:false}).order("id");
-    const bill=$("#billSearch").value.trim(),table=$("#tableSearch").value;if(bill)q=q.ilike("order_number",`%${bill}%`);if(table)q=q.eq("table_number",Number(table));
-    orders=await fetchPages(()=>q);const ids=orders.map(o=>o.id);payments=[];items=[];
-    if(ids.length){for(let i=0;i<ids.length;i+=200){const batch=ids.slice(i,i+200);const [p,it]=await Promise.all([fetchPages(()=>client.from("payments").select("*").in("order_id",batch).order("id")),fetchPages(()=>client.from("order_items").select("*").in("order_id",batch).order("id"))]);payments.push(...p);items.push(...it)}}
-    render();
-  }catch(e){alert(e.message||e);console.error(e)}
+    if(!syncDateInput("#dateFrom")||!syncDateInput("#dateTo"))throw new Error("ກະລຸນາໃສ່ວັນທີແບບ DD/MM/YYYY");
+    const from=$("#dateFrom").value,to=$("#dateTo").value;if(!from||!to||from>to)throw new Error("Invalid date range");
+    const bill=$("#billSearch").value.trim(),table=$("#tableSearch").value;
+    const filters={from,to,bill,table},key=JSON.stringify(filters);
+    if(key===pendingKey)return; // same request is already running
+    token=++reportSequence;pendingKey=key;loadedFilters=null;$("#reportContent").hidden=true;setReportBusy(true);
+    $("#reportStatus").textContent="ກຳລັງໂຫຼດ / Loading report…";
+    const buildOrders=()=>{let q=client.from("orders").select("*").eq("status","paid").gte("closed_at",localStart(from)).lte("closed_at",localEnd(to)).order("closed_at",{ascending:false}).order("id");if(bill)q=q.ilike("order_number",`%${bill}%`);if(table)q=q.eq("table_number",Number(table));return q};
+    if(!metadataPromise)metadataPromise=loadMenuMetadata().catch(e=>{metadataPromise=null;throw e});
+    const [nextOrders]=await Promise.all([fetchPages(buildOrders,token),metadataPromise]);assertCurrent(token);
+    const ids=nextOrders.map(o=>o.id),chunks=[];for(let i=0;i<ids.length;i+=100)chunks.push(ids.slice(i,i+100));
+    const results=[]; // bounded concurrency; independent arrays per request
+    for(let i=0;i<chunks.length;i+=3){
+      assertCurrent(token);
+      const group=await Promise.all(chunks.slice(i,i+3).map(batch=>Promise.all([
+        fetchPages(()=>client.from("payments").select("*").in("order_id",batch).order("id"),token),
+        fetchPages(()=>client.from("order_items").select("*").in("order_id",batch).order("id"),token)
+      ])));results.push(...group);
+    }
+    assertCurrent(token);
+    const nextPayments=uniqueRows(results.flatMap(r=>r[0])),nextItems=uniqueRows(results.flatMap(r=>r[1]));
+    orders=nextOrders;payments=nextPayments;items=nextItems;factsCache=null;
+    render();loadedFilters=filters;$("#reportContent").hidden=false;
+    $("#reportStatus").textContent=`${displayDate(from)} – ${displayDate(to)} • ${orders.length} bills • ${new Date().toLocaleTimeString("en-GB",{timeZone:"Asia/Vientiane"})} (UTC+7)`;
+  }catch(e){
+    if(token!==undefined&&token!==reportSequence)return;
+    if(token===undefined){alert(e.message||e);return}
+    loadedFilters=null;$("#reportContent").hidden=true;$("#reportStatus").textContent="Load failed: "+(e.message||e)+" • Retry / Load report";console.error(e);
+  }finally{if(token!==undefined&&token===reportSequence){pendingKey=null;setReportBusy(false)}}
 }
 $("#loadBtn").onclick=loadReport;$("#billSearch").onkeydown=e=>{if(e.key==="Enter")loadReport()};$("#tableSearch").onkeydown=e=>{if(e.key==="Enter")loadReport()};
 function aggregateMenu(facts){
@@ -90,12 +122,30 @@ function renderCategorySummary(){
 function render(){
   const sales=orders.reduce((s,o)=>s+Number(o.grand_total||0),0),vat=orders.reduce((s,o)=>s+Number(o.vat_amount||0),0),discount=orders.reduce((s,o)=>s+Number(o.discount||0),0);
   $("#sales").textContent=money(sales);$("#bills").textContent=orders.length.toLocaleString();$("#vat").textContent=money(vat);$("#discount").textContent=money(discount);$("#average").textContent=money(orders.length?sales/orders.length:0);
-  const pm={};payments.forEach(p=>pm[p.method]=(pm[p.method]||0)+Number(p.amount||0));$("#payments").innerHTML=Object.entries(pm).length?Object.entries(pm).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div class="metric-row"><span>${k}</span><b>${money(v)}</b></div>`).join(""):'<p class="empty">No payment data</p>';
+  const grouped=new Map();for(const p of payments){if(!grouped.has(p.order_id))grouped.set(p.order_id,[]);grouped.get(p.order_id).push(p)}
+  const pm=Object.create(null),issues=[];let recorded=0,unverified=0;
+  for(const o of orders){const ps=grouped.get(o.id)||[],total=Number(o.grand_total||0),paid=ps.reduce((n,p)=>n+Number(p.amount||0),0);recorded+=paid;
+    if(!ps.length||Math.abs(paid-total)>0.01){issues.push({o,paid,count:ps.length});unverified+=total;continue}
+    for(const p of ps)pm[p.method]=(pm[p.method]||0)+Number(p.amount||0);
+  }
+  const box=$("#payments");box.replaceChildren();
+  const add=(label,value)=>{const row=document.createElement("div"),span=document.createElement("span"),bold=document.createElement("b");row.className="metric-row";span.textContent=label;bold.textContent=money(value);row.append(span,bold);box.append(row)};
+  for(const [k,v] of Object.entries(pm).sort((a,b)=>b[1]-a[1]))add(k,v);
+  if(issues.length){add("ຍອດລໍຖ້າກວດສອບ / Unverified",unverified);const warn=document.createElement("details");warn.className="payment-warning";const summary=document.createElement("summary");summary.textContent=`⚠ ${issues.length} bills need review • Recorded payments: ${money(recorded)}`;warn.append(summary);for(const {o,paid,count} of issues){const line=document.createElement("p");line.textContent=`${o.order_number}: Bill ${money(o.grand_total)} | Payments ${money(paid)} (${count} records)`;warn.append(line)}box.append(warn)}else if(!orders.length){const p=document.createElement("p");p.className="empty";p.textContent="No payment data";box.append(p)}
+  add("Total / ລວມ",sales);
   renderCategoryTabs();renderTopMenu();renderCategorySummary();
-  const payByOrder={};payments.forEach(p=>payByOrder[p.order_id]=p.method);$("#rows").innerHTML=orders.map(o=>`<tr><td data-label="ວັນທີ">${new Date(o.closed_at||o.created_at).toLocaleString("lo-LA")}</td><td data-label="Bill">${o.order_number}</td><td data-label="ຕູບ">${o.table_number||"Takeaway"}</td><td data-label="Subtotal">${money(o.subtotal)}</td><td data-label="Discount">${money(o.discount)}</td><td data-label="VAT">${money(o.vat_amount)}</td><td data-label="Total"><b>${money(o.grand_total)}</b></td><td data-label="Payment">${payByOrder[o.id]||"-"}</td></tr>`).join("")||'<tr><td colspan="8" class="empty">ບໍ່ພົບຂໍ້ມູນ</td></tr>';$("#resultInfo").textContent=`${orders.length.toLocaleString()} bills • Supabase`;
+  const issueIds=new Set(issues.map(x=>x.o.id));reportPayByOrder=Object.create(null);for(const o of orders){const ps=grouped.get(o.id)||[];reportPayByOrder[o.id]=issueIds.has(o.id)?"Review":[...new Set(ps.map(p=>p.method))].join(" + ")};visibleBillCount=100;renderBillRows();
 }
+let visibleBillCount=100,reportPayByOrder=Object.create(null);
+function renderBillRows(){
+  $("#rows").innerHTML=orders.slice(0,visibleBillCount).map(o=>`<tr><td data-label="ວັນທີ">${new Date(o.closed_at||o.created_at).toLocaleString("lo-LA")}</td><td data-label="Bill">${o.order_number}</td><td data-label="ຕູບ">${o.table_number||"Takeaway"}</td><td data-label="Subtotal">${money(o.subtotal)}</td><td data-label="Discount">${money(o.discount)}</td><td data-label="VAT">${money(o.vat_amount)}</td><td data-label="Total"><b>${money(o.grand_total)}</b></td><td data-label="Payment">${reportPayByOrder[o.id]||"-"}</td></tr>`).join("")||'<tr><td colspan="8" class="empty">ບໍ່ພົບຂໍ້ມູນ</td></tr>';
+  $("#resultInfo").textContent=`${Math.min(visibleBillCount,orders.length).toLocaleString()} / ${orders.length.toLocaleString()} bills • Supabase`;
+  $("#moreReportBills").hidden=visibleBillCount>=orders.length;
+}
+$("#moreReportBills").onclick=()=>{if(loadedFilters){visibleBillCount+=100;renderBillRows()}};
+
 function csvEscape(v){return `"${String(v??"").replaceAll('"','""')}"`}
 function download(name,text,type){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
-$("#exportCsv").onclick=()=>{const pay={};payments.forEach(p=>pay[p.order_id]=p.method);const rows=[["date","bill","table","subtotal","discount","vat","total","payment"],...orders.map(o=>[o.closed_at,o.order_number,o.table_number||"Takeaway",o.subtotal,o.discount,o.vat_amount,o.grand_total,pay[o.id]||""])];download(`tum-pa-guay-sales-${$("#dateFrom").value}-to-${$("#dateTo").value}.csv`,rows.map(r=>r.map(csvEscape).join(",")).join("\n"),"text/csv;charset=utf-8")};
-$("#backupJson").onclick=()=>download(`tum-pa-guay-backup-${new Date().toISOString().slice(0,10)}.json`,JSON.stringify({version:"9.0",exported_at:new Date().toISOString(),filters:{from:$("#dateFrom").value,to:$("#dateTo").value},orders,payments,order_items:items},null,2),"application/json");
-init();
+$("#exportCsv").onclick=()=>{if(!loadedFilters)return;const pay={};payments.forEach(p=>{const a=pay[p.order_id]||[];if(!a.includes(p.method))a.push(p.method);pay[p.order_id]=a});const rows=[["date","bill","table","subtotal","discount","vat","total","payment"],...orders.map(o=>[o.closed_at,o.order_number,o.table_number||"Takeaway",o.subtotal,o.discount,o.vat_amount,o.grand_total,(pay[o.id]||[]).join(" + ")])];download(`tum-pa-guay-sales-${loadedFilters.from}-to-${loadedFilters.to}.csv`,rows.map(r=>r.map(csvEscape).join(",")).join("\n"),"text/csv;charset=utf-8")};
+$("#backupJson").onclick=()=>{if(!loadedFilters)return;download(`tum-pa-guay-backup-${new Date().toISOString().slice(0,10)}.json`,JSON.stringify({version:"9.0",exported_at:new Date().toISOString(),filters:loadedFilters,orders,payments,order_items:items},null,2),"application/json");};
+setReportBusy(false);init();

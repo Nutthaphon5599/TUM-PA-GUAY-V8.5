@@ -14,10 +14,25 @@ localStorage.setItem(DEVICE_ID_KEY,DEVICE_ID);
 const DEVICE_LABEL=/iPhone|iPad|Android/i.test(navigator.userAgent)?'Mobile POS':'Computer POS';
 let lockedTableId=null, lockHeartbeat=null, realtimeChannel=null, remoteLocks=[], pagehideAccessToken=null;
 function lockOwnerText(lock){return lock?.device_label||'another device'}
-async function refreshLocks(){
-  if(!client)return; const {data,error}=await client.from('pos_table_locks').select('*').gt('expires_at',new Date().toISOString());
-  if(!error){remoteLocks=data||[];renderTables()}
+// Serialize snapshot reads; callers arriving mid-flight share one trailing fresh read.
+function serialSnapshot(read){
+  let active=null, next=null;
+  function start(){
+    const run=Promise.resolve().then(read);
+    active=run;
+    const finish=()=>{active=null;if(next){const n=next;next=null;start().then(n.resolve,n.reject)}};
+    run.then(finish,finish);return run;
+  }
+  return ()=>{if(!active)return start();if(!next){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b});next={promise,resolve,reject}}return next.promise};
 }
+function coalesceRefresh(read,delay=180){
+  let timer=null;return ()=>{if(timer!==null)return;timer=setTimeout(()=>{timer=null;read().catch(console.warn)},delay)};
+}
+const refreshLocks=serialSnapshot(async()=>{
+  if(!client)return;const {data,error}=await client.from('pos_table_locks').select('*').gt('expires_at',new Date().toISOString());
+  if(error)throw error;remoteLocks=data||[];renderTables();
+});
+const scheduleLocks=coalesceRefresh(refreshLocks);
 async function acquireTableLock(tableId){
   if(!tableId)return true;
   if(lockedTableId===tableId){const ok=await heartbeatLock();if(ok)return true;lockedTableId=null;clearInterval(lockHeartbeat)}
@@ -26,7 +41,7 @@ async function acquireTableLock(tableId){
   if(error)throw error;
   if(!data?.ok){await refreshLocks();const l=remoteLocks.find(x=>x.table_id===tableId);alert(`🔒 ຕູບນີ້ກຳລັງໃຊ້ງານໂດຍ ${lockOwnerText(l)}
 ທ່ານສາມາດເບິ່ງໄດ້ ແຕ່ບໍ່ສາມາດແກ້ໄຂພ້ອມກັນ`);return false}
-  lockedTableId=tableId; startLockHeartbeat(); await refreshLocks(); return true;
+  lockedTableId=tableId; startLockHeartbeat(); scheduleLocks(); return true;
 }
 async function heartbeatLock(){if(!lockedTableId||!client)return;const {data,error}=await client.rpc('acquire_pos_table_lock',{p_table_id:lockedTableId,p_device_id:DEVICE_ID,p_device_label:DEVICE_LABEL});if(error)throw error;return data?.ok===true}
 function startLockHeartbeat(){clearInterval(lockHeartbeat);lockHeartbeat=setInterval(()=>heartbeatLock().catch(console.warn),10000)}
@@ -37,7 +52,7 @@ async function releaseTableLock(){
     lockedTableId=null; // clear locally first so UI is not held by a slow network response
     try{await client.rpc('release_pos_table_lock',{p_table_id:id,p_device_id:DEVICE_ID})}catch(e){console.warn('release lock',e)}
   }
-  await refreshLocks();
+  scheduleLocks();
 }
 function releaseTableLockKeepalive(){
   if(!lockedTableId||!pagehideAccessToken||!cfg?.SUPABASE_URL)return;
@@ -53,9 +68,9 @@ function releaseTableLockKeepalive(){
 function setupRealtime(){
   if(!client||realtimeChannel)return;
   realtimeChannel=client.channel('tpg-pos-v855')
-    .on('postgres_changes',{event:'*',schema:'public',table:'orders'},()=>loadOpenOrders().catch(console.warn))
+    .on('postgres_changes',{event:'*',schema:'public',table:'orders'},()=>scheduleOrders())
     
-    .on('postgres_changes',{event:'*',schema:'public',table:'pos_table_locks'},()=>refreshLocks().catch(console.warn))
+    .on('postgres_changes',{event:'*',schema:'public',table:'pos_table_locks'},()=>scheduleLocks())
     .subscribe();
 }
 window.addEventListener('pagehide',releaseTableLockKeepalive);
@@ -101,7 +116,7 @@ document.querySelectorAll('[data-view]').forEach(btn=>btn.onclick=async()=>{
   if(btn.dataset.view!=='sale'&&lockedTableId)await releaseTableLock();
   document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b===btn));
   document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id===`view-${btn.dataset.view}`));
-  if(btn.dataset.view==='tables'){await loadOpenOrders();await loadTables();await refreshLocks()}
+  if(btn.dataset.view==='tables'){renderTables();try{await Promise.all([loadOpenOrders(),loadTables(),refreshLocks()])}catch(e){showError(e)}}
   if(btn.dataset.view==='history'){try{await loadHistory()}catch(e){showError(e)}}
 });
 
@@ -124,7 +139,15 @@ async function loadTables(){
   allTables=data||[];tables=allTables.filter(t=>t.active);renderTableSelect();renderTables();updateTableManager();
 }
 function renderTableSelect(){const old=$('#tableSelect').value;$('#tableSelect').innerHTML='<option value="">Takeaway</option>'+tables.map(t=>`<option value="${t.id}" data-number="${t.table_number}">ຕູບ ${t.table_number}</option>`).join('');if([...$('#tableSelect').options].some(o=>o.value===old))$('#tableSelect').value=old}
-async function loadOpenOrders(){const {data,error}=await client.from('orders').select('*').in('status',['open','ready_to_pay']).order('opened_at',{ascending:false});if(error)throw error;orders=data||[];renderTables();updateTableManager()}
+const loadOpenOrders=serialSnapshot(async()=>{
+  const rows=[],size=500;
+  for(let start=0;;start+=size){
+    const {data,error}=await client.from('orders').select('*').in('status',['open','ready_to_pay']).order('opened_at',{ascending:false}).order('id').range(start,start+size-1);
+    if(error)throw error;rows.push(...(data||[]));if((data||[]).length<size)break;
+  }
+  orders=[...new Map(rows.map(o=>[o.id,o])).values()];renderTables();updateTableManager();
+});
+const scheduleOrders=coalesceRefresh(loadOpenOrders);
 let historyOffset=0,historyRequest=0;
 async function loadHistory(more=false){
  const request=++historyRequest, offset=more?historyOffset:0, size=100;
@@ -145,14 +168,16 @@ function ensureMenuImageObserver(){
   if(menuImageObserver||!('IntersectionObserver' in window))return;
   menuImageObserver=new IntersectionObserver(entries=>{entries.forEach(entry=>{if(!entry.isIntersecting)return;const img=entry.target;const src=img.dataset.src;if(src){img.src=src;delete img.dataset.src}menuImageObserver.unobserve(img)})},{root:$('#menuGrid'),rootMargin:'450px 0px'});
 }
+let lastMenuRenderKey=null;
 function renderMenus(){
   const grid=$('#menuGrid');if(!grid)return;
   if(menuRenderFrame)cancelAnimationFrame(menuRenderFrame);
   menuRenderFrame=requestAnimationFrame(()=>{
+    const list=filteredMenus(),key=JSON.stringify(list.map(m=>[m.id,m.name_lo,m.name_th,m.name_en,m.price,m.image_url]));
+    if(key===lastMenuRenderKey)return;
     if(menuImageObserver)menuImageObserver.disconnect();
-
     const frag=document.createDocumentFragment();
-    filteredMenus().forEach((m,i)=>{
+    list.forEach((m,i)=>{
       const el=document.createElement('article');el.className='menu-card';
       const src=m.image_url||placeholder(m.name_lo);
       const eager=i<12;
@@ -162,7 +187,7 @@ function renderMenus(){
       img.src=src;
       el.onclick=()=>addToCart(m);frag.appendChild(el);
     });
-    grid.replaceChildren(frag);
+    grid.replaceChildren(frag);lastMenuRenderKey=key;
   });
 }
 let menuSearchTimer=0;$('#menuSearch').oninput=()=>{clearTimeout(menuSearchTimer);menuSearchTimer=setTimeout(renderMenus,60)};$('#categoryFilter').onchange=renderMenus;
@@ -195,7 +220,32 @@ function updatePaymentActions(){
   const cb=$('#mobileCheckBillBtn');
   if(cb)cb.hidden=!cart.length;
 }
-function renderCart(){$('#cartItems').innerHTML=cart.length?'':'<p class="empty">ແຕະເມນູເພື່ອເພີ່ມລົງບິນ</p>';cart.forEach((x,i)=>{const row=document.createElement('div');row.className='cart-row';row.innerHTML=`<div class="cart-item-main"><h4>${x.item_name}</h4><small>${money(x.unit_price)} × ${x.quantity} = ${money(x.unit_price*x.quantity)}</small><label class="item-note">ໝາຍເຫດ<input type="text" value="${String(x.note||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')}" placeholder="ເຊັ່ນ: ບໍ່ເຜັດ"></label><button class="remove" type="button">ລຶບລາຍການ</button></div><div class="qty"><button aria-label="ຫຼຸດ" type="button">−</button><b>${x.quantity}</b><button aria-label="ເພີ່ມ" type="button">+</button></div>`;const bs=row.querySelectorAll('.qty button');bs[0].onclick=()=>changeQty(i,-1);bs[1].onclick=()=>changeQty(i,1);row.querySelector('.remove').onclick=()=>{if(orderSaving||tableSwitching)return;cart.splice(i,1);renderCart()};row.querySelector('.item-note input').oninput=e=>{cart[i].note=e.target.value};$('#cartItems').appendChild(row)});const t=totals(),count=cart.reduce((n,x)=>n+x.quantity,0);$('#cartCountBadge').textContent=count;const mobileTotal=$('#cartToggleTotal');if(mobileTotal)mobileTotal.textContent=money(t.grand);$('#subtotal').textContent=money(t.subtotal);$('#vatAmount').textContent=money(t.vat);$('#grandTotal').textContent=money(t.grand);updatePaymentActions()}
+const cartRows=new WeakMap();
+function renderCart(){
+  const host=$('#cartItems');
+  if(!cart.length){if(!host.querySelector('.empty'))host.innerHTML='<p class="empty">ແຕະເມນູເພື່ອເພີ່ມລົງບິນ</p>'}
+  else{
+    const keep=new Set();let pos=0;
+    for(const x of cart){
+      let r=cartRows.get(x);
+      if(!r){
+        const row=document.createElement('div');row.className='cart-row';
+        row.innerHTML='<div class="cart-item-main"><h4></h4><small></small><label class="item-note">ໝາຍເຫດ<input type="text" placeholder="ເຊັ່ນ: ບໍ່ເຜັດ"></label><button class="remove" type="button">ລຶບລາຍການ</button></div><div class="qty"><button aria-label="ຫຼຸດ" type="button">−</button><b></b><button aria-label="ເພີ່ມ" type="button">+</button></div>';
+        const bs=row.querySelectorAll('.qty button'),note=row.querySelector('input');
+        bs[0].onclick=()=>changeQty(cart.indexOf(x),-1);bs[1].onclick=()=>changeQty(cart.indexOf(x),1);
+        row.querySelector('.remove').onclick=()=>{if(orderSaving||tableSwitching)return;const i=cart.indexOf(x);if(i>=0){cart.splice(i,1);renderCart()}};
+        note.oninput=e=>{if(cart.includes(x))x.note=e.target.value};
+        r={row,name:row.querySelector('h4'),price:row.querySelector('small'),qty:row.querySelector('.qty b'),note};cartRows.set(x,r);
+      }
+      const text=(node,value)=>{if(node.textContent!==String(value))node.textContent=value};
+      text(r.name,x.item_name);text(r.price,`${money(x.unit_price)} × ${x.quantity} = ${money(x.unit_price*x.quantity)}`);text(r.qty,x.quantity);
+      if(r.note.value!==(x.note||''))r.note.value=x.note||'';
+      keep.add(r.row);if(host.children[pos]!==r.row)host.insertBefore(r.row,host.children[pos]||null);pos++;
+    }
+    for(const child of Array.from(host.children))if(!keep.has(child))child.remove();
+  }
+  const t=totals(),count=cart.reduce((n,x)=>n+x.quantity,0);$('#cartCountBadge').textContent=count;const mobileTotal=$('#cartToggleTotal');if(mobileTotal)mobileTotal.textContent=money(t.grand);$('#subtotal').textContent=money(t.subtotal);$('#vatAmount').textContent=money(t.vat);$('#grandTotal').textContent=money(t.grand);updatePaymentActions();
+}
 $('#discount').oninput=renderCart;$('#vatRate').oninput=renderCart;$('#clearCartBtn').onclick=()=>{if(orderSaving||tableSwitching)return;if(!cart.length||confirm('ລ້າງລາຍການທັງໝົດ?')){cart=[];renderCart()}};
 
 function generateOrderNo(){const d=new Date(),date=`${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}`,time=`${String(d.getHours()).padStart(2,'0')}${String(d.getMinutes()).padStart(2,'0')}${String(d.getSeconds()).padStart(2,'0')}`;return `TPG-${date}-${time}-${Math.floor(Math.random()*90+10)}`}
@@ -228,7 +278,7 @@ async function saveOrderInternal(status){
   if(currentOrder?.id){const {error}=await client.from('orders').update(payload).eq('id',currentOrder.id)[tableId?'eq':'is']('table_id',tableId).in('status',['open','ready_to_pay']).select('id').single();if(error)throw error;const {error:delError}=await client.from('order_items').delete().eq('order_id',currentOrder.id);if(delError)throw delError}
   else{payload.order_number=generateOrderNo();payload.opened_by=user.id;const {data,error}=await client.from('orders').insert(payload).select().single();if(error){if(error.code==='23505'&&tableId){const existing=await findActiveTableOrder(tableId);if(existing){await offerExistingOrder(existing);throw new Error('ຕູບນີ້ມີບິນແລ້ວ. ກວດລາຍການກ່ອນພິມ')}}throw error}currentOrder=data}
   const items=cart.map(x=>({...x,order_id:currentOrder.id}));const {error:itemError}=await client.from('order_items').insert(items);if(itemError)throw itemError;
-  currentOrder={...currentOrder,...payload};updateOrderBadge();await loadOpenOrders();return currentOrder;
+  currentOrder={...currentOrder,...payload};updateOrderBadge();scheduleOrders();return currentOrder;
 }
 $('#saveOrderBtn').onclick=async()=>{const b=$('#saveOrderBtn');if(b.disabled)return;lockButton(b,true);try{await window.TPG_STABILITY.run(()=>createOrUpdateOrder('open'));alert('ບັນທຶກອໍເດີແລ້ວ')}catch(e){showError(e)}finally{lockButton(b,false)}};
 $('#newOrderBtn').onclick=()=>{if(!orderSaving&&!tableSwitching)resetOrder(true)};
@@ -246,7 +296,20 @@ async function openExistingOrder(order,silent=false){try{
   if(order.status==='paid'||order.status==='cancelled'){if(!silent)alert('ບິນນີ້ປິດແລ້ວ');await releaseTableLock();return}
   currentOrder=order;cart=(data||[]).map(x=>({menu_item_id:x.menu_item_id,item_name:x.item_name,unit_price:Number(x.unit_price),quantity:x.quantity,variant:x.variant,note:x.note||''}));$('#tableSelect').value=order.table_id||'';$('#tableSelect').dataset.previous=order.table_id||'';$('#orderNote').value=order.note||'';$('#discount').value=Number(order.discount||0);$('#vatRate').value=Number(order.vat_rate||0);updateOrderBadge();renderCart();if(!silent)document.querySelector('[data-view="sale"]').click();return true
 }catch(e){if(!silent)showError(e);else console.warn(e);return false}}
-function renderTables(){if(!$('#tableGrid'))return;$('#tableGrid').innerHTML='';tables.forEach(t=>{const o=orders.find(x=>x.table_id===t.id),l=remoteLocks.find(x=>x.table_id===t.id&&x.device_id!==DEVICE_ID),el=document.createElement('article');el.className=`table-card ${o?(o.status==='ready_to_pay'?'ready':'busy'):''} ${l?'device-locked':''}`;el.innerHTML=`<h3>ຕູບ ${t.table_number}</h3><span>${o?(o.status==='ready_to_pay'?'ລໍຖ້າຄິດເງິນ':'ກຳລັງໃຊ້'):`ວ່າງ • ${t.capacity} ຄົນ`}</span>${l?`<small class="lock-label">🔒 ${lockOwnerText(l)}</small>`:''}${o?`<p>${money(o.grand_total)}</p>`:''}`;el.onclick=async()=>{if(o)await openExistingOrder(o);else{resetOrder(false);if(await acquireTableLock(t.id)){$('#tableSelect').value=t.id;$('#tableSelect').dataset.previous=t.id;document.querySelector('[data-view="sale"]').click()}}};$('#tableGrid').appendChild(el)})}
+let tableRenderKey=null;
+function renderTables(){
+  const grid=$('#tableGrid');if(!grid||!$('#view-tables').classList.contains('active'))return;
+  const byTable=new Map(orders.filter(o=>o.table_id).map(o=>[o.table_id,o]));
+  const locks=new Map(remoteLocks.filter(l=>l.device_id!==DEVICE_ID&&Date.parse(l.expires_at)>Date.now()).map(l=>[l.table_id,l]));
+  const key=JSON.stringify(tables.map(t=>{const o=byTable.get(t.id),l=locks.get(t.id);return [t.id,t.table_number,t.capacity,o?.id,o?.status,o?.grand_total,l?lockOwnerText(l):null]}));
+  if(key===tableRenderKey)return;
+  const frag=document.createDocumentFragment();
+  for(const t of tables){const o=byTable.get(t.id),l=locks.get(t.id),el=document.createElement('article');el.className=`table-card ${o?(o.status==='ready_to_pay'?'ready':'busy'):''} ${l?'device-locked':''}`;el.innerHTML=`<h3>ຕູບ ${t.table_number}</h3><span>${o?(o.status==='ready_to_pay'?'ລໍຖ້າຄິດເງິນ':'ກຳລັງໃຊ້'):`ວ່າງ • ${t.capacity} ຄົນ`}</span>${l?'<small class="lock-label"></small>':''}${o?`<p>${money(o.grand_total)}</p>`:''}`;
+    if(l)el.querySelector('.lock-label').textContent='🔒 '+lockOwnerText(l);
+    el.onclick=async()=>{const fresh=orders.find(x=>x.table_id===t.id);if(fresh)await openExistingOrder(fresh);else{resetOrder(false);if(await acquireTableLock(t.id)){$('#tableSelect').value=t.id;$('#tableSelect').dataset.previous=t.id;document.querySelector('[data-view="sale"]').click()}}};frag.appendChild(el);
+  }
+  grid.replaceChildren(frag);tableRenderKey=key;
+}
 
 async function offerExistingOrder(order){
   const draft=cart.map(x=>({...x}));
@@ -274,9 +337,9 @@ $('#tableSelect').addEventListener('change',async e=>{
   }catch(e){select.value=previous;showError(e)}finally{tableSwitching=false;select.disabled=false}
 });
 
-$('#refreshTables').onclick=async()=>{try{await loadOpenOrders();await loadTables()}catch(e){showError(e)}};
+$('#refreshTables').onclick=async()=>{try{await Promise.all([loadOpenOrders(),loadTables(),refreshLocks()])}catch(e){showError(e)}};
 
-function updateTableManager(){const busy=orders.filter(o=>o.status==='open'&&o.table_id).length,ready=orders.filter(o=>o.status==='ready_to_pay'&&o.table_id).length;$('#activeTableCount').textContent=tables.length;const b=$('#busyTableCount'),r=$('#readyTableCount');if(b)b.textContent=busy;if(r)r.textContent=ready;$('#targetTableCount').value=tables.length||90}
+function updateTableManager(){const busy=orders.filter(o=>o.status==='open'&&o.table_id).length,ready=orders.filter(o=>o.status==='ready_to_pay'&&o.table_id).length;$('#activeTableCount').textContent=tables.length;const b=$('#busyTableCount'),r=$('#readyTableCount');if(b)b.textContent=busy;if(r)r.textContent=ready;if($('#targetTableCount')!==document.activeElement&&$('#targetTableCount').dataset.lastCount!==String(tables.length)){$('#targetTableCount').value=tables.length||90;$('#targetTableCount').dataset.lastCount=String(tables.length)}}
 async function addOneTable(){
   const inactive=allTables.filter(t=>!t.active).sort((a,b)=>a.table_number-b.table_number)[0];
   if(inactive){const {error}=await client.from('restaurant_tables').update({active:true}).eq('id',inactive.id);if(error)throw error}
@@ -309,7 +372,7 @@ $('#confirmPaymentBtn').onclick=async()=>{
  const o=data.order;lastPaidOrder=o;lastPaymentDetails=data.payment;closeCheckout();
  showReceipt(o,{subtotal:Number(o.subtotal),discount:Number(o.discount),vat:Number(o.vat_amount),grand:Number(o.grand_total)},'paid');
  loadPrinterSettings();if(printerSettings.autoPrintAfterPay)directPrintReceipt().catch(showError);
- resetOrder(false);Promise.all([loadOpenOrders(),loadHistory()]).catch(showError);
+ resetOrder(false);scheduleOrders();if($('#view-history').classList.contains('active'))loadHistory().catch(showError);
  }catch(e){showError(e)}finally{lockButton(b,false)}
 };
 
@@ -511,7 +574,7 @@ $('#moveOpen').onclick=async()=>{
  if(moveBusy||orderSaving||tableSwitching||batchBusy)return;
  $('#moveModal').hidden=false;moveControls(true);moveStatus.textContent='ກຳລັງໂຫຼດ...';
  moveSource.replaceChildren();moveTarget.replaceChildren();$('#moveSummary').textContent='';
- try{await loadTables();await loadOpenOrders();await refreshLocks();moveLoadOptions()}
+ try{await Promise.all([loadTables(),loadOpenOrders(),refreshLocks()]);moveLoadOptions()}
  catch(e){moveStatus.textContent=e.message||String(e)}finally{moveControls(false)}
 };
 $('#moveClose').onclick=()=>{if(!moveBusy)$('#moveModal').hidden=true};

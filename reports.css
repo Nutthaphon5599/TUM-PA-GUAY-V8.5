@@ -103,3 +103,5 @@ header{width:100%;min-width:0}
   .filters .date-filter{grid-column:auto}
   .date-control{grid-template-columns:minmax(0,1fr) 46px}
 }
+
+#reportStatus{color:#53645b;font-size:14px;margin:12px 0}#reportContent[hidden]{display:none!important}.payment-warning{border:1px solid #d5ab66;border-radius:9px;padding:12px;margin:10px 0;color:#805010;overflow-wrap:anywhere}.payment-warning p{font-size:12px}.actions button:disabled{opacity:.5;cursor:not-allowed}
