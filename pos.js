@@ -225,7 +225,7 @@ async function saveOrderInternal(status){
     }
   }
   const payload={table_id:tableId,table_number:tableNumber,status,note:$('#orderNote').value.trim()||null,subtotal:t.subtotal,discount:t.discount,vat_rate:t.vatRate,vat_amount:t.vat,vat_mode:t.vatMode,grand_total:t.grand};
-  if(currentOrder?.id){const {error}=await client.from('orders').update(payload).eq('id',currentOrder.id).in('status',['open','ready_to_pay']).select('id').single();if(error)throw error;const {error:delError}=await client.from('order_items').delete().eq('order_id',currentOrder.id);if(delError)throw delError}
+  if(currentOrder?.id){const {error}=await client.from('orders').update(payload).eq('id',currentOrder.id)[tableId?'eq':'is']('table_id',tableId).in('status',['open','ready_to_pay']).select('id').single();if(error)throw error;const {error:delError}=await client.from('order_items').delete().eq('order_id',currentOrder.id);if(delError)throw delError}
   else{payload.order_number=generateOrderNo();payload.opened_by=user.id;const {data,error}=await client.from('orders').insert(payload).select().single();if(error){if(error.code==='23505'&&tableId){const existing=await findActiveTableOrder(tableId);if(existing){await offerExistingOrder(existing);throw new Error('ຕູບນີ້ມີບິນແລ້ວ. ກວດລາຍການກ່ອນພິມ')}}throw error}currentOrder=data}
   const items=cart.map(x=>({...x,order_id:currentOrder.id}));const {error:itemError}=await client.from('order_items').insert(items);if(itemError)throw itemError;
   currentOrder={...currentOrder,...payload};updateOrderBadge();await loadOpenOrders();return currentOrder;
@@ -242,7 +242,7 @@ async function openExistingOrder(order,silent=false){try{
     if(!mine && !(await acquireTableLock(order.table_id)))return;
   }
   const {data,error}=await client.from('order_items').select('*').eq('order_id',order.id).order('created_at');if(error)throw error;
-  const {data:fresh,error:freshError}=await client.from('orders').select('*').eq('id',order.id).single(); if(freshError)throw freshError;order=fresh;
+  const {data:fresh,error:freshError}=await client.from('orders').select('*').eq('id',order.id).single(); if(freshError)throw freshError;if(fresh.table_id!==order.table_id){await releaseTableLock();throw new Error('ບິນນີ້ຖືກຍ້າຍຕູບແລ້ວ. Refresh');}order=fresh;
   if(order.status==='paid'||order.status==='cancelled'){if(!silent)alert('ບິນນີ້ປິດແລ້ວ');await releaseTableLock();return}
   currentOrder=order;cart=(data||[]).map(x=>({menu_item_id:x.menu_item_id,item_name:x.item_name,unit_price:Number(x.unit_price),quantity:x.quantity,variant:x.variant,note:x.note||''}));$('#tableSelect').value=order.table_id||'';$('#tableSelect').dataset.previous=order.table_id||'';$('#orderNote').value=order.note||'';$('#discount').value=Number(order.discount||0);$('#vatRate').value=Number(order.vat_rate||0);updateOrderBadge();renderCart();if(!silent)document.querySelector('[data-view="sale"]').click();return true
 }catch(e){if(!silent)showError(e);else console.warn(e);return false}}
@@ -480,3 +480,67 @@ async function batchPrint(direct){
  }catch(e){if(popup)popup.close();$('#batchStatus').textContent='Sent: '+sent.join(', ')+' • Updated: '+marked.join(', ')+' • '+(e.message||String(e))+' • Check printer before retrying';}finally{try{await loadOpenOrders()}catch(e){console.warn(e)}batchLock(false)}
 }
 $('#batchDirect').onclick=()=>batchPrint(true);$('#batchBrowser').onclick=()=>batchPrint(false);
+
+// V9.1 Move Table — move the saved order, never copy/recreate its items.
+let moveOrders=[],moveBusy=false;
+const moveSource=$('#moveSource'),moveTarget=$('#moveTarget'),moveStatus=$('#moveStatus');
+function moveOptions(select,rows,label,caption){
+ select.replaceChildren(new Option(label,''));
+ for(const r of rows)select.add(new Option(caption(r),r.id));
+}
+function moveControls(busy){
+ moveBusy=busy;
+ for(const id of ['moveClose','moveSource','moveTarget'])$('#'+id).disabled=busy;
+ $('#moveConfirm').disabled=busy||!moveSource.value||!moveTarget.value;
+}
+function moveSummary(){
+ const o=moveOrders.find(x=>x.id===moveSource.value);
+ $('#moveSummary').textContent=o?`${o.order_number} • ${money(o.grand_total)}${o.status==='ready_to_pay'?' • ຕ້ອງພິມບິນກວດສອບໃໝ່':''}`:'';
+ moveControls(moveBusy);
+}
+function moveLoadOptions(){
+ moveOrders=orders.filter(o=>o.table_id&&tables.some(t=>t.id===o.table_id)).sort((a,b)=>a.table_number-b.table_number);
+ const available=tables.filter(t=>!orders.some(o=>o.table_id===t.id)&&!remoteLocks.some(l=>l.table_id===t.id));
+ moveOptions(moveSource,moveOrders,'ເລືອກຕູບເດີມ',o=>`ຕູບ ${o.table_number} • ${money(o.grand_total)}`);
+ moveOptions(moveTarget,available,'ເລືອກຕູບໃໝ່',t=>`ຕູບ ${t.table_number}`);
+ if(currentOrder?.id&&moveOrders.some(o=>o.id===currentOrder.id))moveSource.value=currentOrder.id;
+ moveStatus.textContent=!moveOrders.length?'ບໍ່ມີບິນເປີດ':!available.length?'ບໍ່ມີຕູບວ່າງ':'';
+ moveSummary();
+}
+$('#moveOpen').onclick=async()=>{
+ if(moveBusy||orderSaving||tableSwitching||batchBusy)return;
+ $('#moveModal').hidden=false;moveControls(true);moveStatus.textContent='ກຳລັງໂຫຼດ...';
+ moveSource.replaceChildren();moveTarget.replaceChildren();$('#moveSummary').textContent='';
+ try{await loadTables();await loadOpenOrders();await refreshLocks();moveLoadOptions()}
+ catch(e){moveStatus.textContent=e.message||String(e)}finally{moveControls(false)}
+};
+$('#moveClose').onclick=()=>{if(!moveBusy)$('#moveModal').hidden=true};
+moveSource.onchange=moveTarget.onchange=moveSummary;
+// Refuse to discard local unsaved changes to the bill being moved.
+function moveItemKey(x){return JSON.stringify([x.menu_item_id||null,x.item_name,Number(x.unit_price),Number(x.quantity),x.variant||'',x.note||''])}
+async function checkMoveDraft(o,dest){
+ if(cart.length&&$('#tableSelect').value===dest.id)throw new Error('ຕູບໃໝ່ມີລາຍການທີ່ຍັງບໍ່ບັນທຶກ');
+ if(currentOrder?.id!==o.id){if(cart.length&&$('#tableSelect').value===o.table_id)throw new Error('ກະລຸນາບັນທຶກລາຍການກ່ອນຍ້າຍ');return;}
+ const {data,error}=await client.from('order_items').select('*').eq('order_id',o.id);if(error)throw error;
+ if(JSON.stringify(cart.map(moveItemKey).sort())!==JSON.stringify((data||[]).map(moveItemKey).sort())||$('#orderNote').value.trim()!==(o.note||'').trim()||Number($('#discount').value||0)!==Number(o.discount)||Number($('#vatRate').value)!==Number(o.vat_rate))throw new Error('ກະລຸນາບັນທຶກບິນກ່ອນຍ້າຍຕູບ / Save bill before moving');
+}
+$('#moveConfirm').onclick=async()=>{
+ if(moveBusy||orderSaving||tableSwitching||batchBusy)return;
+ const o=moveOrders.find(x=>x.id===moveSource.value),dest=tables.find(t=>t.id===moveTarget.value);
+ if(!o||!dest)return;
+ if(!confirm(`ຍ້າຍບິນ ${o.order_number}\nຕູບ ${o.table_number} → ຕູບ ${dest.table_number}\n${money(o.grand_total)}?`))return;
+ moveControls(true);orderSaving=true;moveStatus.textContent='ກຳລັງຍ້າຍຕູບ...';
+ let moved=false;
+ try{
+   await checkMoveDraft(o,dest);
+   const {data,error}=await client.rpc('v91_move_table',{p_order_id:o.id,p_source_table_id:o.table_id,p_target_table_id:dest.id,p_expected_updated_at:o.updated_at,p_device_id:DEVICE_ID});
+   if(error)throw error;
+   moved=true;
+   if(currentOrder?.id===o.id)resetOrder(false);
+   else if(lockedTableId===o.table_id)await releaseTableLock();
+   $('#moveSummary').textContent='';moveSource.replaceChildren();moveTarget.replaceChildren();
+   moveStatus.textContent=`ຍ້າຍສຳເລັດ: ຕູບ ${o.table_number} → ຕູບ ${data.table_number} • ${money(data.grand_total)}`;
+   await loadOpenOrders();await refreshLocks();
+ }catch(e){moveStatus.textContent=(moved?'ຍ້າຍສຳເລັດ; Refresh ຕູບ: ':'')+(e.message||String(e));}
+ finally{orderSaving=false;moveControls(false)}
+};
