@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>Tum Pa Guay POS V9.1</title>
-  <link rel="stylesheet" href="pos.css?v=924"><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#062d20">
+  <link rel="stylesheet" href="pos.css?v=925"><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#062d20">
 </head>
 <body>
 <header class="pos-header">
@@ -107,10 +107,10 @@
 <section id="receipt" class="receipt" hidden>
   <div class="receipt-actions no-print"><button id="directPrintBtn" class="primary">⚡ ພິມກົງ SL-253</button><button id="printBtn">🖨️ ພິມ / Share Bill</button><button id="closeReceiptBtn">Close</button></div>
   <div class="receipt-paper"><img src="logo.png" alt="PaGuay" class="receipt-logo"><h1>ຮ້ານຕຳຕູບປ່າກ້ວຍ</h1><p>TUM PA GUAY RESTAURANT</p><h2 id="rReceiptTitle">RECEIPT / ໃບບິນຮັບເງິນ</h2><p id="rPendingNotice" class="pending-notice" hidden>ບິນກວດສອບ • ຍັງບໍ່ຊຳລະ • ສາມາດກັບໄປແກ້ໄຂລາຍການໄດ້</p>
+    <div class="receipt-table">ຕູບ <b id="rTable"></b></div>
     <div class="receipt-meta">
       <span>Bill: <b id="rOrderNo"></b></span>
       <span>Date: <b id="rDate"></b></span>
-      <span>ຕູບ: <b id="rTable"></b></span>
       <span id="rPaymentRow" hidden>Payment: <b id="rPaymentMethod"></b></span>
       <span id="rReceivedRow" hidden>Received: <b id="rReceived"></b></span>
       <span id="rChangeRow" hidden>Change: <b id="rChange"></b></span>
@@ -119,5 +119,5 @@
     <div class="receipt-totals"><p><span>Subtotal</span><b id="rSubtotal"></b></p><p><span>Discount</span><b id="rDiscount"></b></p><p><span id="rVatLabel">VAT</span><b id="rVat"></b></p><p class="grand"><span>Grand Total</span><b id="rTotal"></b></p></div><p class="thanks">ຂອບໃຈທີ່ມາອຸດໜູນ • Thank you</p>
   </div>
 </section>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="https://cdn.jsdelivr.net/npm/qz-tray@2.2.5/qz-tray.js"></script><script src="config.js"></script><script src="stability.js"></script><script src="pos.js?v=924"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="https://cdn.jsdelivr.net/npm/qz-tray@2.2.5/qz-tray.js"></script><script src="config.js"></script><script src="stability.js"></script><script src="pos.js?v=925"></script>
 <script>if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("service-worker.js").catch(console.error))}</script></body></html>

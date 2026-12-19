@@ -130,3 +130,6 @@
 @media screen and (max-width:1180px) and (hover:none){
   #menuGrid .menu-card:hover,#menuGrid .menu-card:active{transform:none}
 }
+
+/* V9.1: prominent table number on receipt only. */
+.receipt-table{display:block;text-align:center;color:#000;font-size:48px;font-weight:900;line-height:1.25;margin:8px 0;white-space:nowrap}.receipt-table b{font-weight:900}.receipt-table.is-takeaway{font-size:20px}
