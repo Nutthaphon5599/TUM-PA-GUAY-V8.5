@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Tum Pa Guay Admin V9.1</title>
-  <link rel="stylesheet" href="admin.css"><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#062d20">
+  <link rel="stylesheet" href="admin.css?v=927"><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#062d20">
 </head>
 <body>
 <header class="admin-header">
@@ -46,7 +46,14 @@
           <label>ຊື່ພາສາລາວ<input id="itemNameLo" required></label>
           <label>ຊື່ພາສາໄທ<input id="itemNameTh"></label>
           <label>ຊື່ພາສາອັງກິດ<input id="itemNameEn"></label>
-          <label>ໝວດ<select id="itemCategory"></select></label>
+          <div class="category-field">
+            <label for="itemCategory">ໝວດ<select id="itemCategory" required></select></label>
+            <div class="category-actions">
+              <button type="button" id="categoryAddBtn" disabled>＋ ເພີ່ມໝວດ</button>
+              <button type="button" id="categoryDeleteBtn" disabled>− ລຶບໝວດ</button>
+            </div>
+            <p id="categoryStatus" class="category-status" role="status" aria-live="polite"></p>
+          </div>
           <label>ລາຄາ (ກີບ)<input id="itemPrice" type="number" min="0" value="1000" required></label>
           <label>ລຳດັບ<input id="itemOrder" type="number" min="0" value="999"></label>
           <label class="wide">ຕົວເລືອກ / ຂະໜາດ<input id="itemVariants" placeholder="ຈານນ້ອຍ / ຈານໃຫຍ່"></label>
@@ -63,11 +70,25 @@
         </div>
 
         <div class="form-actions">
-          <button class="primary">ບັນທຶກເມນູ</button>
+          <button class="primary" type="submit" id="saveMenuBtn">ບັນທຶກເມນູ</button>
           <button type="button" id="cancelEdit">ຍົກເລີກ</button>
         </div>
         <p class="upload-help">ຮູບທຸກໃບສະແດງໃນຂອບຂະໜາດເທົ່າກັນດ້ວຍ <code>object-fit: cover</code> ຊື່ ແລະ ລາຄາຈະບໍ່ຖືກປິດບັງ</p>
       </form>
+
+      <dialog id="categoryDialog" class="category-dialog" aria-labelledby="categoryDialogTitle">
+        <form id="categoryForm">
+          <h2 id="categoryDialogTitle">ເພີ່ມໝວດໃໝ່</h2>
+          <label>ຊື່ພາສາລາວ<input id="categoryNameLo" required maxlength="80" autocomplete="off"></label>
+          <label>ຊື່ພາສາໄທ<input id="categoryNameTh" maxlength="80" autocomplete="off"></label>
+          <label>ຊື່ພາສາອັງກິດ<input id="categoryNameEn" maxlength="80" autocomplete="off"></label>
+          <p id="categoryDialogStatus" class="category-status" role="status" aria-live="polite"></p>
+          <div class="form-actions">
+            <button type="submit" class="primary" id="saveCategoryBtn">ບັນທຶກໝວດ</button>
+            <button type="button" id="cancelCategoryBtn">ຍົກເລີກ</button>
+          </div>
+        </form>
+      </dialog>
 
       <div class="toolbar">
         <input id="adminSearch" placeholder="ຄົ້ນຫາເມນູ...">
@@ -116,6 +137,6 @@
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script><script src="stability.js"></script>
-<script src="admin.js"></script>
+<script src="admin.js?v=927"></script>
 <script>if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("service-worker.js").catch(console.error))}</script></body>
 </html>

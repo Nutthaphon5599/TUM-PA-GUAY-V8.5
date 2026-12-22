@@ -130,7 +130,7 @@ async function loadRestaurantSettings(){
   $('#vatModeLabel').textContent=restaurantSettings.vat_mode==='inclusive'?'VAT ລວມໃນລາຄາແລ້ວ':'VAT ບວກເພີ່ມທ້າຍບິນ';
 }
 
-function renderCategoryFilter(){const f=$('#categoryFilter');if(!f)return;const old=f.value;f.innerHTML='<option value="all">ທຸກໝວດ</option>'+categories.map(c=>`<option value="${c.id}">${c.name_lo||c.name_th||c.name_en||'Category'}</option>`).join('');if([...f.options].some(o=>o.value===old))f.value=old}
+function renderCategoryFilter(){const f=$('#categoryFilter');if(!f)return;const old=f.value;f.replaceChildren(new Option('ທຸກໝວດ','all'),...categories.map(c=>new Option(c.name_lo||c.name_th||c.name_en||'Category',c.id)));if([...f.options].some(o=>o.value===old))f.value=old}
 async function loadCategories(){const {data,error}=await client.from('categories').select('*').eq('active',true).order('sort_order');if(error)throw error;categories=data||[];writeMenuCache();renderCategoryFilter()}
 async function loadMenus(){const {data,error}=await client.from('menu_items').select('id,category_id,name_lo,name_th,name_en,price,image_url,sort_order,categories(name_lo)').eq('available',true).order('sort_order');if(error)throw error;menus=data||[];writeMenuCache();renderMenus()}
 async function loadTables(){
@@ -481,7 +481,46 @@ if (mobilePayBtn) {
   };
 }
 
-$('#printBtn').onclick=()=>window.print();
+// Browser Print: measure the actual receipt at its paper width (96 CSS px/in).
+// Explicit page height avoids the fixed-page fallback of the invalid 80mm auto size.
+function browserRollHeightMm(paper){
+ const px=Math.max(paper.getBoundingClientRect().height,paper.scrollHeight);
+ if(!Number.isFinite(px)||px<=0)throw new Error('Cannot measure receipt for Browser Print');
+ return Math.ceil(px*25.4/96)+4; // small safety allowance for printer/renderer rounding
+}
+function installBrowserRollPages(doc,papers,named=false){
+ if(!papers.length)throw new Error('No receipts to print');
+ const heights=papers.map(browserRollHeightMm);
+ let style=doc.getElementById('browserRollPageSize');
+ if(!style){style=doc.createElement('style');style.id='browserRollPageSize';doc.head.append(style);}
+ // Fallback page height is the longest receipt, so shorter receipts are never clipped.
+ // Named pages give each batch receipt its own height when supported by the browser.
+ const rules=['@page{size:80mm '+Math.max(...heights)+'mm;margin:0}'];
+ if(named)papers.forEach((paper,i)=>{
+   paper.dataset.rollPage=String(i);
+   const name='tpgRollPage'+i;
+   rules.push('@page '+name+'{size:80mm '+heights[i]+'mm;margin:0}');
+   rules.push('.receipt-paper[data-roll-page="'+i+'"]{page:'+name+'}');
+ });
+ style.textContent='@media print{'+rules.join('')+'}';
+ return heights;
+}
+async function printReceiptBrowser(){
+ const button=$('#printBtn'),receipt=$('#receipt'),paper=receipt.querySelector('.receipt-paper');
+ if(button.disabled||receipt.hidden)return;
+ button.disabled=true;
+ try{
+   if(document.fonts)await document.fonts.ready;
+   if(receipt.hidden)return;
+   // This changes layout only while measuring; the screen preview remains unchanged.
+   receipt.classList.add('receipt-sizing');
+   try{installBrowserRollPages(document,[paper]);}
+   finally{receipt.classList.remove('receipt-sizing');}
+   window.print();
+ }catch(e){showError(e)}
+ finally{button.disabled=false;}
+}
+$('#printBtn').onclick=printReceiptBrowser;
 $('#directPrintBtn').onclick=async()=>{try{await directPrintReceipt()}catch(e){showError(e)}};
 $('#closeReceiptBtn').onclick=()=>{$('#receipt').hidden=true;document.body.style.overflow=''};
 
@@ -568,8 +607,19 @@ async function batchPrint(direct){
  if(direct){loadPrinterSettings();if(!printerSettings.printerName)throw new Error('Select printer in printer settings first');await connectQz()}
  const docs=[];for(const o of selected){$('#batchStatus').textContent='Loading: '+o.table_number;docs.push(await batchSnapshot(o))}
  if(direct){const conf=qz.configs.create(printerSettings.printerName,{copies:1,rasterize:true,margins:0,colorType:'grayscale'});for(const d of docs){$('#batchStatus').textContent='Sending: '+d.order.table_number;await qz.print(conf,[{type:'pixel',format:'html',flavor:'plain',data:d.html}]);sent.push(d.order.table_number);if(printerSettings.autoCut)await qz.print(qz.configs.create(printerSettings.printerName),[{type:'raw',format:'command',flavor:'plain',data:'\x1D\x56\x00'}]);await batchMarkReady(d);marked.push(d.order.table_number)}$('#batchStatus').textContent='ລໍຖ້າຄິດເງິນ: '+marked.join(', ');}
- else{const parser=new DOMParser(),parsed=docs.map(d=>parser.parseFromString(d.html,'text/html')),style=parsed[0].querySelector('style').textContent;popup.document.open();popup.document.write('<!doctype html><html><head><meta charset="utf-8"><style>'+style+'[hidden]{display:none!important}.receipt-paper{break-after:page;page-break-after:always}.receipt-paper:last-child{break-after:auto;page-break-after:auto}@media print{.batch-print-action{display:none}}</style></head><body><button class="batch-print-action" id="printAll">Print all</button><button class="batch-print-action" id="confirmPrinted">ຢືນຢັນພິມແລ້ວ</button>'+parsed.map(d=>d.body.innerHTML).join('')+'</body></html>');popup.document.close();preview=true;
- const print=popup.document.getElementById('printAll'),done=popup.document.getElementById('confirmPrinted');done.disabled=true;print.onclick=()=>{popup.print();done.disabled=false};done.onclick=async()=>{if(batchBusy||!popup.confirm('Confirm ALL selected bills were printed successfully?'))return;batchLock(true);done.disabled=true;try{for(const d of docs){await batchMarkReady(d);marked.push(d.order.table_number)}$('#batchStatus').textContent='ລໍຖ້າຄິດເງິນ: '+marked.join(', ');popup.close()}catch(e){$('#batchStatus').textContent='Updated: '+marked.join(', ')+' • '+(e.message||String(e));popup.close()}finally{try{await loadOpenOrders()}catch(e){console.warn(e)}batchLock(false)}};$('#batchStatus').textContent='Print all → ຢືນຢັນພິມແລ້ວ';}
+ else{const parser=new DOMParser(),parsed=docs.map(d=>parser.parseFromString(d.html,'text/html')),style=parsed[0].querySelector('style').textContent.replace('@page{size:80mm auto;margin:0}','@page{size:auto;margin:0}');popup.document.open();popup.document.write('<!doctype html><html><head><meta charset="utf-8"><style>'+style+'[hidden]{display:none!important}.receipt-paper{break-after:page;page-break-after:always}.receipt-paper:last-child{break-after:auto;page-break-after:auto}@media print{.batch-print-action{display:none}}</style></head><body><button class="batch-print-action" id="printAll">Print all</button><button class="batch-print-action" id="confirmPrinted">ຢືນຢັນພິມແລ້ວ</button>'+parsed.map(d=>d.body.innerHTML).join('')+'</body></html>');popup.document.close();preview=true;
+ const print=popup.document.getElementById('printAll'),done=popup.document.getElementById('confirmPrinted');done.disabled=true;print.onclick=async()=>{
+   if(print.disabled)return;
+   print.disabled=true;
+   try{
+     if(popup.document.fonts)await popup.document.fonts.ready;
+     if(popup.closed)return;
+     installBrowserRollPages(popup.document,Array.from(popup.document.querySelectorAll('.receipt-paper')),true);
+     popup.print();
+     done.disabled=false;
+   }catch(e){if(!popup.closed)popup.alert(e.message||String(e))}
+   finally{if(!popup.closed)print.disabled=false;}
+ };done.onclick=async()=>{if(batchBusy||!popup.confirm('Confirm ALL selected bills were printed successfully?'))return;batchLock(true);done.disabled=true;try{for(const d of docs){await batchMarkReady(d);marked.push(d.order.table_number)}$('#batchStatus').textContent='ລໍຖ້າຄິດເງິນ: '+marked.join(', ');popup.close()}catch(e){$('#batchStatus').textContent='Updated: '+marked.join(', ')+' • '+(e.message||String(e));popup.close()}finally{try{await loadOpenOrders()}catch(e){console.warn(e)}batchLock(false)}};$('#batchStatus').textContent='Print all → ຢືນຢັນພິມແລ້ວ';}
  }catch(e){if(popup)popup.close();$('#batchStatus').textContent='Sent: '+sent.join(', ')+' • Updated: '+marked.join(', ')+' • '+(e.message||String(e))+' • Check printer before retrying';}finally{try{await loadOpenOrders()}catch(e){console.warn(e)}batchLock(false)}
 }
 $('#batchDirect').onclick=()=>batchPrint(true);$('#batchBrowser').onclick=()=>batchPrint(false);
