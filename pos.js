@@ -568,6 +568,11 @@ function prepareReceiptLogo(){
 }
 function clonePrintableReceipt(source,logo){
  const paper=source.cloneNode(true);
+ // The live check-bill screen retains its pending status and warning.
+ // All printed copies omit the check-bill heading and explanatory notice only.
+ const pendingNotice=paper.querySelector('#rPendingNotice');
+ if(pendingNotice && !pendingNotice.hidden)paper.querySelector('#rReceiptTitle')?.remove();
+ pendingNotice?.remove();
  if(!logo||!logo.startsWith('data:image/png;base64,'))throw new Error('Logo not prepared');
  const img=paper.querySelector('.receipt-logo');
  if(!img)throw new Error('Receipt logo unavailable');

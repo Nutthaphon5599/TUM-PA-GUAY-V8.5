@@ -150,3 +150,8 @@
   body.receipt-printing>#receiptPrintRoot{display:block!important;position:static!important;inset:auto!important;width:80mm!important;height:auto!important;min-height:0!important;max-height:none!important;visibility:visible!important;overflow:visible!important;margin:0!important;padding:0!important;background:#fff!important}
   body.receipt-printing>#receiptPrintRoot>.receipt-paper{margin:0!important;min-height:0!important;height:auto!important;max-height:none!important}
 }
+
+/* Browser Ctrl+P fallback: check-bill labels remain on screen, not on paper. */
+@media print{
+  #receipt[data-mode="pending"] #rReceiptTitle,#receipt #rPendingNotice{display:none!important}
+}
