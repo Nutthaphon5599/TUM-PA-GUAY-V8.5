@@ -134,14 +134,19 @@
 /* V9.1: prominent table number on receipt only. */
 .receipt-table{display:block;text-align:center;color:#000;font-size:48px;font-weight:900;line-height:1.25;margin:8px 0;white-space:nowrap}.receipt-table b{font-weight:900}.receipt-table.is-takeaway{font-size:20px}
 
-/* V9.1 Browser Print: measure and print with identical 80mm paper geometry.
-   Screen preview, QZ direct printing and the POS cart are unaffected. */
-@media screen{
-  #receipt.receipt-sizing .receipt-paper{width:80mm;min-height:0;padding:6mm 4mm;margin:0;box-shadow:none}
-}
 @media print{
   html,body{width:80mm;height:auto;min-height:0;margin:0!important;padding:0!important;overflow:visible!important;background:#fff}
   #receipt.receipt{position:static;inset:auto;width:80mm;height:auto;max-height:none;overflow:visible!important;margin:0!important;padding:0!important;background:#fff}
   #receipt .receipt-paper{width:80mm;min-height:0;padding:6mm 4mm;margin:0;box-shadow:none}
   #receipt tr,#receipt .receipt-totals{break-inside:avoid;page-break-inside:avoid}
+}
+
+/* V9.1: isolated print copy. It starts at the actual page top; the POS
+   overlay, header, controls and browser viewport cannot add blank space. */
+#receiptPrintRoot{position:fixed;left:-10000px;top:0;display:block;width:80mm;height:auto;min-height:0;margin:0;padding:0;visibility:hidden;pointer-events:none}
+@media print{
+  html,body{display:block!important;position:static!important;width:80mm!important;min-height:0!important;height:auto!important;max-height:none!important;overflow:visible!important;margin:0!important;padding:0!important;background:#fff!important}
+  body.receipt-printing>*:not(#receiptPrintRoot){display:none!important}
+  body.receipt-printing>#receiptPrintRoot{display:block!important;position:static!important;inset:auto!important;width:80mm!important;height:auto!important;min-height:0!important;max-height:none!important;visibility:visible!important;overflow:visible!important;margin:0!important;padding:0!important;background:#fff!important}
+  body.receipt-printing>#receiptPrintRoot>.receipt-paper{margin:0!important;min-height:0!important;height:auto!important;max-height:none!important}
 }

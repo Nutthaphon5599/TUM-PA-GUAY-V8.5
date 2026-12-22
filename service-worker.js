@@ -1,10 +1,10 @@
-const VERSION = "v927-category-admin";
+const VERSION = "v928-unified-receipt-print";
 const STATIC_CACHE = `tpg-static-${VERSION}`;
 const IMAGE_CACHE = `tpg-images-${VERSION}`;
 const CORE = [
   "./", "./index.html", "./admin.html", "./pos.html", "./reports.html",
-  "./style.css", "./admin.css?v=927", "./pos.css?v=926", "./reports.css?v=921",
-  "./app.js", "./admin.js?v=927", "./pos.js?v=927", "./reports.js?v=922", "./stability.js",
+  "./style.css", "./admin.css?v=927", "./pos.css?v=928", "./reports.css?v=921",
+  "./app.js", "./admin.js?v=927", "./pos.js?v=928", "./reports.js?v=922", "./stability.js",
   "./config.js", "./logo.png", "./manifest.webmanifest"
 ];
 

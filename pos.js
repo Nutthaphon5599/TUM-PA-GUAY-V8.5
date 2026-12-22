@@ -394,6 +394,16 @@ $('#confirmPaymentBtn').onclick=async()=>{
 function paymentMethodLabel(method){
   return ({cash:'ເງິນສົດ',bank_transfer:'ໂອນທະນາຄານ',qr:'QR',other:'ອື່ນໆ'})[method]||method||'-';
 }
+function renderReceiptItems(body,items){
+ body.replaceChildren();
+ for(const x of items){
+   const tr=document.createElement('tr');
+   for(const value of [x.item_name,x.quantity,money(x.unit_price*x.quantity)]){
+     const td=document.createElement('td');td.textContent=value;tr.append(td);
+   }
+   body.append(tr);
+ }
+}
 function showReceipt(order,t,mode='paid'){
   if(window.innerWidth<=1180)setCartOpen(false);
   const pending=mode==='pending';
@@ -403,7 +413,7 @@ function showReceipt(order,t,mode='paid'){
   $('#rDate').textContent=new Date(order.closed_at||Date.now()).toLocaleString('en-GB',{calendar:'gregory',numberingSystem:'latn',timeZone:'Asia/Vientiane',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).replace(',','');
   $('#rTable').textContent=order.table_number||'Takeaway';
   $('#rTable').parentElement.classList.toggle('is-takeaway',!order.table_number);
-  $('#rItems').innerHTML=cart.map(x=>`<tr><td>${x.item_name}</td><td>${x.quantity}</td><td>${money(x.unit_price*x.quantity)}</td></tr>`).join('');
+  renderReceiptItems($('#rItems'),cart);
   $('#rSubtotal').textContent=money(t.subtotal);
   $('#rDiscount').textContent=money(t.discount);
   const receiptVatRate = pending ? (t.vatRate ?? order.vat_rate) : order.vat_rate;
@@ -481,22 +491,111 @@ if (mobilePayBtn) {
   };
 }
 
-// Browser Print: measure the actual receipt at its paper width (96 CSS px/in).
-// Explicit page height avoids the fixed-page fallback of the invalid 80mm auto size.
+// Standard receipt layout for single, batch, and QZ printing.
+const RECEIPT_STANDARD_CSS = `
+.receipt-paper,.receipt-paper *{box-sizing:border-box}
+.receipt-paper{display:block;width:80mm;min-width:80mm;max-width:80mm;height:auto;min-height:0;max-height:none;margin:0;padding:3mm 4mm 3mm;background:#fff;color:#000;font-family:Arial,"Noto Sans Lao",sans-serif;font-size:16px;line-height:1.3;-webkit-print-color-adjust:exact;print-color-adjust:exact;text-rendering:optimizeLegibility}
+.receipt-paper [hidden]{display:none!important}
+.receipt-paper .receipt-logo{display:block;width:90px;height:90px;object-fit:contain;margin:0 auto 6px;filter:grayscale(100%) contrast(220%) brightness(.55);image-rendering:-webkit-optimize-contrast}
+.receipt-paper h1,.receipt-paper h2,.receipt-paper>p{text-align:center;margin:4px 0;color:#000}
+.receipt-paper h1{font-size:17px;font-weight:800;letter-spacing:.4px}
+.receipt-paper h2{font-size:13px;font-weight:800;border-top:1px dashed #000;border-bottom:1px dashed #000;padding:6px}
+.receipt-paper .pending-notice{font-size:11px;font-weight:700;line-height:1.4;border:1px dashed #000;padding:6px;text-align:center}
+.receipt-paper .receipt-table{display:block;text-align:center;color:#000;font-size:48px;font-weight:900;line-height:1.25;margin:8px 0;white-space:nowrap}
+.receipt-paper .receipt-table b{font-weight:900}
+.receipt-paper .receipt-table.is-takeaway{font-size:20px}
+.receipt-paper .receipt-meta{font-size:12px;display:grid;gap:4px;margin:8px 0;color:#000}
+.receipt-paper .receipt-meta b{font-weight:800}
+.receipt-paper table{width:100%;border-collapse:collapse;font-size:12px;color:#000}
+.receipt-paper th,.receipt-paper td{padding:4px 2px;border-bottom:1px dashed #000;text-align:left;vertical-align:top}
+.receipt-paper th{font-weight:800}
+.receipt-paper td{font-weight:600}
+.receipt-paper th:nth-child(2),.receipt-paper td:nth-child(2){text-align:center}
+.receipt-paper th:last-child,.receipt-paper td:last-child{text-align:right}
+.receipt-paper .receipt-totals p{display:flex;justify-content:space-between;font-size:12px;margin:5px 0;color:#000}
+.receipt-paper .receipt-totals p b{font-weight:800}
+.receipt-paper .receipt-totals .grand{font-size:17px;font-weight:800;color:#000;border-top:1px dashed #000;padding-top:8px;display:flex;flex-direction:column;align-items:stretch;gap:6px}
+.receipt-paper .receipt-totals .grand span{text-align:left;font-size:13px;font-weight:700}
+.receipt-paper .receipt-totals .grand b{display:block;text-align:right;font-size:20px;line-height:1.35;overflow-wrap:anywhere}
+.receipt-paper .thanks{font-size:12px;font-weight:700;margin-top:18px!important;color:#000}
+@media print{.receipt-paper tr,.receipt-paper .receipt-totals{break-inside:avoid;page-break-inside:avoid}}
+`;
+const RECEIPT_DOCUMENT_CSS = `
+@page{size:auto;margin:0}
+html,body{display:block;width:80mm;height:auto;min-height:0;margin:0;padding:0;background:#fff;color:#000;overflow:visible}
+[hidden]{display:none!important}
+`;
+const standardReceiptStyle=document.createElement('style');
+standardReceiptStyle.id='standardReceiptStyle';
+standardReceiptStyle.textContent=RECEIPT_STANDARD_CSS+`@media screen{#receipt>.receipt-paper{width:min(80mm,100%);min-width:0;max-width:80mm;margin:0 auto}}`;
+document.head.append(standardReceiptStyle);
+
+// Embed the existing logo once at print resolution. No missing-image bills and
+// no repeated downloads during batch printing. Reject instead of silently printing a blank logo.
+let receiptLogoPromise=null;
+function printImageReady(img,timeout=12000){
+ return new Promise((resolve,reject)=>{
+   let timer;
+   const cleanup=()=>{clearTimeout(timer);img.removeEventListener('load',loaded);img.removeEventListener('error',failed)};
+   const loaded=()=>{cleanup();if(img.naturalWidth&&img.naturalHeight)resolve(img);else reject(new Error('ໂຫຼດໂລໂກ້ບໍ່ສຳເລັດ / Logo not loaded'))};
+   const failed=()=>{cleanup();reject(new Error('ໂຫຼດໂລໂກ້ບໍ່ສຳເລັດ / Logo not loaded'))};
+   if(img.complete){if(img.naturalWidth&&img.naturalHeight)loaded();else failed();return}
+   img.addEventListener('load',loaded,{once:true});img.addEventListener('error',failed,{once:true});
+   timer=setTimeout(failed,timeout);
+ });
+}
+function prepareReceiptLogo(){
+ if(!receiptLogoPromise){
+   receiptLogoPromise=(async()=>{
+     const img=new Image();
+     img.src=new URL('logo.png',location.href).href;
+     await printImageReady(img);
+     if(typeof img.decode==='function')await img.decode();
+     const ratio=Math.min(1,360/Math.max(img.naturalWidth,img.naturalHeight));
+     const canvas=document.createElement('canvas');
+     canvas.width=Math.max(1,Math.round(img.naturalWidth*ratio));
+     canvas.height=Math.max(1,Math.round(img.naturalHeight*ratio));
+     const ctx=canvas.getContext('2d');
+     if(!ctx)throw new Error('Logo renderer unavailable');
+     ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+     ctx.drawImage(img,0,0,canvas.width,canvas.height);
+     const data=canvas.toDataURL('image/png');
+     if(!data.startsWith('data:image/png;base64,'))throw new Error('Logo renderer unavailable');
+     return data;
+   })().catch(err=>{receiptLogoPromise=null;throw err});
+ }
+ return receiptLogoPromise;
+}
+function clonePrintableReceipt(source,logo){
+ const paper=source.cloneNode(true);
+ if(!logo||!logo.startsWith('data:image/png;base64,'))throw new Error('Logo not prepared');
+ const img=paper.querySelector('.receipt-logo');
+ if(!img)throw new Error('Receipt logo unavailable');
+ img.removeAttribute('srcset');img.removeAttribute('loading');img.src=logo;
+ // Printable copies are isolated from the live POS and each other.
+ paper.removeAttribute('id');paper.querySelectorAll('[id]').forEach(el=>el.removeAttribute('id'));
+ return paper;
+}
+async function waitReceiptAssets(doc,root){
+ await Promise.all(Array.from(root.querySelectorAll('.receipt-logo')).map(async img=>{
+   await printImageReady(img);
+   if(typeof img.decode==='function')await img.decode();
+ }));
+ if(doc.fonts)await doc.fonts.ready;
+}
 function browserRollHeightMm(paper){
  const px=Math.max(paper.getBoundingClientRect().height,paper.scrollHeight);
  if(!Number.isFinite(px)||px<=0)throw new Error('Cannot measure receipt for Browser Print');
- return Math.ceil(px*25.4/96)+4; // small safety allowance for printer/renderer rounding
+ return Math.ceil(px*25.4/96)+2;
 }
 function installBrowserRollPages(doc,papers,named=false){
  if(!papers.length)throw new Error('No receipts to print');
  const heights=papers.map(browserRollHeightMm);
  let style=doc.getElementById('browserRollPageSize');
  if(!style){style=doc.createElement('style');style.id='browserRollPageSize';doc.head.append(style);}
- // Fallback page height is the longest receipt, so shorter receipts are never clipped.
- // Named pages give each batch receipt its own height when supported by the browser.
  const rules=['@page{size:80mm '+Math.max(...heights)+'mm;margin:0}'];
- if(named)papers.forEach((paper,i)=>{
+ papers.forEach((paper,i)=>{
+   if(!named){delete paper.dataset.rollPage;return}
    paper.dataset.rollPage=String(i);
    const name='tpgRollPage'+i;
    rules.push('@page '+name+'{size:80mm '+heights[i]+'mm;margin:0}');
@@ -505,24 +604,36 @@ function installBrowserRollPages(doc,papers,named=false){
  style.textContent='@media print{'+rules.join('')+'}';
  return heights;
 }
+function clearReceiptPrintRoot(){
+ document.getElementById('receiptPrintRoot')?.remove();
+ document.getElementById('browserRollPageSize')?.remove();
+ document.body.classList.remove('receipt-printing');
+}
+window.addEventListener('afterprint',clearReceiptPrintRoot);
 async function printReceiptBrowser(){
- const button=$('#printBtn'),receipt=$('#receipt'),paper=receipt.querySelector('.receipt-paper');
+ const button=$('#printBtn'),receipt=$('#receipt'),source=receipt.querySelector('.receipt-paper');
  if(button.disabled||receipt.hidden)return;
  button.disabled=true;
  try{
-   if(document.fonts)await document.fonts.ready;
+   clearReceiptPrintRoot();
+   // Snapshot immediately, even if another order is opened while assets load.
+   const snapshot=source.cloneNode(true);
+   const logo=await prepareReceiptLogo();
    if(receipt.hidden)return;
-   // This changes layout only while measuring; the screen preview remains unchanged.
-   receipt.classList.add('receipt-sizing');
-   try{installBrowserRollPages(document,[paper]);}
-   finally{receipt.classList.remove('receipt-sizing');}
+   const root=document.createElement('div');root.id='receiptPrintRoot';root.setAttribute('aria-hidden','true');
+   const paper=clonePrintableReceipt(snapshot,logo);root.append(paper);document.body.append(root);
+   await waitReceiptAssets(document,root);
+   if(receipt.hidden){clearReceiptPrintRoot();return}
+   installBrowserRollPages(document,[paper]);
+   document.body.classList.add('receipt-printing');
    window.print();
- }catch(e){showError(e)}
+   // Do not close the browser dialog or remove the copy until afterprint.
+ }catch(e){clearReceiptPrintRoot();showError(e)}
  finally{button.disabled=false;}
 }
 $('#printBtn').onclick=printReceiptBrowser;
 $('#directPrintBtn').onclick=async()=>{try{await directPrintReceipt()}catch(e){showError(e)}};
-$('#closeReceiptBtn').onclick=()=>{$('#receipt').hidden=true;document.body.style.overflow=''};
+$('#closeReceiptBtn').onclick=()=>{$('#receipt').hidden=true;document.body.style.overflow='';clearReceiptPrintRoot()};
 
 // V8.1 — SL-253 / ESC-POS direct printing through QZ Tray.
 const PRINTER_KEY='tpg_printer_v81';
@@ -536,8 +647,11 @@ async function findPrinters(){await connectQz();const names=await qz.printers.fi
 function openPrinterModal(){loadPrinterSettings();$('#printerModal').hidden=false;$('#printerModal').setAttribute('aria-hidden','false')}
 function closePrinterModal(){$('#printerModal').hidden=true;$('#printerModal').setAttribute('aria-hidden','true')}
 $('#printerSettingsBtn').onclick=openPrinterModal;$('#printerCloseBtn').onclick=closePrinterModal;$('#printerModal').addEventListener('click',e=>{if(e.target===$('#printerModal'))closePrinterModal()});$('#connectQzBtn').onclick=async()=>{try{await connectQz()}catch(e){showError(e)}};$('#findPrintersBtn').onclick=async()=>{try{await findPrinters()}catch(e){showError(e)}};$('#savePrinterBtn').onclick=()=>{savePrinterSettings();setTimeout(closePrinterModal,400)};
-function receiptHtml(source=$('.receipt-paper')){const paper=source.cloneNode(true);paper.querySelectorAll('img').forEach(img=>{if(img.src&&!img.src.startsWith('data:'))img.src=new URL(img.getAttribute('src'),location.href).href});return `<!doctype html><html><head><meta charset="utf-8"><style>@page{size:80mm auto;margin:0}body{margin:0;width:80mm;font-family:Arial,'Noto Sans Lao',sans-serif;color:#000;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}.receipt-paper{width:80mm;padding:6mm 4mm;box-sizing:border-box;color:#000;background:#fff}.receipt-logo{display:block;width:90px;height:90px;object-fit:contain;margin:0 auto 6px auto;filter:grayscale(100%) contrast(220%) brightness(.55);image-rendering:-webkit-optimize-contrast}h1,h2,p{text-align:center;margin:4px 0;color:#000}h1{font-size:17px;font-weight:800;letter-spacing:.4px}h2{font-size:13px;font-weight:800;border-top:1px dashed #000;border-bottom:1px dashed #000;padding:6px}.receipt-table{display:block;text-align:center;color:#000;font-size:48px;font-weight:900;line-height:1.25;margin:8px 0;white-space:nowrap}.receipt-table b{font-weight:900}.receipt-table.is-takeaway{font-size:20px}.receipt-meta{font-size:12px;display:grid;gap:4px;margin:8px 0;color:#000}.receipt-meta b{font-weight:800}table{width:100%;border-collapse:collapse;font-size:12px;color:#000}th,td{padding:4px 2px;border-bottom:1px dashed #000;text-align:left}th{font-weight:800}td{font-weight:600}th:nth-child(2),td:nth-child(2){text-align:center}th:last-child,td:last-child{text-align:right}.receipt-totals p{display:flex;justify-content:space-between;font-size:12px;margin:5px 0;color:#000}.receipt-totals p b{font-weight:800}.receipt-totals .grand{font-size:17px;font-weight:800;color:#000;border-top:1px dashed #000;padding-top:8px;display:flex;flex-direction:column;align-items:stretch;gap:6px}.receipt-totals .grand span{text-align:left;font-size:13px;font-weight:700}.receipt-totals .grand b{display:block;text-align:right;font-size:20px;line-height:1.35;overflow-wrap:anywhere}.thanks{font-size:12px;font-weight:700;margin-top:18px!important;color:#000}</style></head><body>${paper.outerHTML}</body></html>`}
-async function directPrintReceipt(){loadPrinterSettings();if(!printerSettings.printerName){openPrinterModal();throw new Error('ກະລຸນາເລືອກປຣິນເຕີກ່ອນ')};await connectQz();const config=qz.configs.create(printerSettings.printerName,{copies:1,rasterize:true,margins:0,colorType:'grayscale'});await qz.print(config,[{type:'pixel',format:'html',flavor:'plain',data:receiptHtml()}]);const commands=[];if(printerSettings.openDrawer)commands.push('\x1B\x70\x00\x19\xFA');if(printerSettings.autoCut)commands.push('\x1D\x56\x00');if(commands.length)await qz.print(qz.configs.create(printerSettings.printerName),[{type:'raw',format:'command',flavor:'plain',data:commands.join('')}]);$('#printerStatus').textContent='ພິມສຳເລັດ'}
+function receiptHtml(source,logo){
+ const paper=clonePrintableReceipt(source,logo);
+ return `<!doctype html><html lang="lo"><head><meta charset="utf-8"><style>${RECEIPT_DOCUMENT_CSS}${RECEIPT_STANDARD_CSS}</style></head><body>${paper.outerHTML}</body></html>`;
+}
+async function directPrintReceipt(){const source=$('.receipt-paper').cloneNode(true);loadPrinterSettings();if(!printerSettings.printerName){openPrinterModal();throw new Error('ກະລຸນາເລືອກປຣິນເຕີກ່ອນ')};await connectQz();const config=qz.configs.create(printerSettings.printerName,{copies:1,rasterize:true,margins:0,colorType:'grayscale'});const logo=await prepareReceiptLogo();await qz.print(config,[{type:'pixel',format:'html',flavor:'plain',data:receiptHtml(source,logo)}]);const commands=[];if(printerSettings.openDrawer)commands.push('\x1B\x70\x00\x19\xFA');if(printerSettings.autoCut)commands.push('\x1D\x56\x00');if(commands.length)await qz.print(qz.configs.create(printerSettings.printerName),[{type:'raw',format:'command',flavor:'plain',data:commands.join('')}]);$('#printerStatus').textContent='ພິມສຳເລັດ'}
 loadPrinterSettings();
 
 function renderHistory(){
@@ -588,8 +702,8 @@ $('#batchOpen').onclick=async()=>{if(batchBusy)return;$('#batchModal').hidden=fa
 $('#batchClose').onclick=()=>{if(!batchBusy)$('#batchModal').hidden=true};
 $('#batchAll').onclick=()=>{$('#batchList').querySelectorAll('input').forEach(x=>x.checked=true);batchCount()};
 $('#batchNone').onclick=()=>{$('#batchList').querySelectorAll('input').forEach(x=>x.checked=false);batchCount()};
-function batchPaper(o,items){const paper=$('.receipt-paper').cloneNode(true);const put=(id,v)=>paper.querySelector('#'+id).textContent=v;put('rReceiptTitle','CHECK BILL / ບິນກວດສອບກ່ອນຄິດເງິນ');paper.querySelector('#rPendingNotice').hidden=false;for(const id of ['rPaymentRow','rReceivedRow','rChangeRow'])paper.querySelector('#'+id).hidden=true;put('rOrderNo',o.order_number);put('rDate',new Date().toLocaleString('en-GB',{calendar:'gregory',numberingSystem:'latn',timeZone:'Asia/Vientiane',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).replace(',',''));put('rTable',o.table_number);paper.querySelector('#rTable').parentElement.classList.remove('is-takeaway');const body=paper.querySelector('#rItems');body.replaceChildren();for(const x of items){const tr=document.createElement('tr');for(const v of [x.item_name,x.quantity,money(x.unit_price*x.quantity)]){const td=document.createElement('td');td.textContent=v;tr.append(td)}body.append(tr)}put('rSubtotal',money(o.subtotal));put('rDiscount',money(o.discount));put('rVatLabel',o.vat_rate!=null&&Number.isFinite(Number(o.vat_rate))?`VAT (${Number(o.vat_rate)}%)`:'VAT');put('rVat',money(o.vat_amount));put('rTotal',money(o.grand_total));return paper;}
-async function batchSnapshot(o){const a=await client.from('orders').select('*').eq('id',o.id).in('status',['open','ready_to_pay']).single();if(a.error)throw a.error;const b=await client.from('order_items').select('*').eq('order_id',o.id).order('created_at');if(b.error)throw b.error;if(!b.data?.length)throw new Error('Empty bill: '+o.table_number);const c=await client.from('orders').select('*').eq('id',o.id).in('status',['open','ready_to_pay']).single();if(c.error)throw c.error;if(JSON.stringify(a.data)!==JSON.stringify(c.data)||Number(c.data.grand_total)!==Number(o.grand_total))throw new Error('Bill changed: '+o.table_number+' — reopen selection');const gross=b.data.reduce((n,x)=>n+Number(x.unit_price)*Number(x.quantity),0);const net=Math.max(0,gross-Number(c.data.discount));const expected=c.data.vat_mode==='inclusive'?net:net*(1+Number(c.data.vat_rate)/100);if(!Number.isFinite(expected)||Math.abs(expected-Number(c.data.grand_total))>1)throw new Error('Bill total mismatch: '+o.table_number);return {order:c.data,html:receiptHtml(batchPaper(c.data,b.data)).replace("<style>","<style>[hidden]{display:none!important}")};}
+function batchPaper(o,items){const paper=$('.receipt-paper').cloneNode(true);const put=(id,v)=>paper.querySelector('#'+id).textContent=v;put('rReceiptTitle','CHECK BILL / ບິນກວດສອບກ່ອນຄິດເງິນ');paper.querySelector('#rPendingNotice').hidden=false;for(const id of ['rPaymentRow','rReceivedRow','rChangeRow'])paper.querySelector('#'+id).hidden=true;put('rOrderNo',o.order_number);put('rDate',new Date().toLocaleString('en-GB',{calendar:'gregory',numberingSystem:'latn',timeZone:'Asia/Vientiane',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).replace(',',''));put('rTable',o.table_number);paper.querySelector('#rTable').parentElement.classList.remove('is-takeaway');renderReceiptItems(paper.querySelector('#rItems'),items);put('rSubtotal',money(o.subtotal));put('rDiscount',money(o.discount));put('rVatLabel',o.vat_rate!=null&&Number.isFinite(Number(o.vat_rate))?`VAT (${Number(o.vat_rate)}%)`:'VAT');put('rVat',money(o.vat_amount));put('rTotal',money(o.grand_total));return paper;}
+async function batchSnapshot(o,logo){const a=await client.from('orders').select('*').eq('id',o.id).in('status',['open','ready_to_pay']).single();if(a.error)throw a.error;const b=await client.from('order_items').select('*').eq('order_id',o.id).order('created_at');if(b.error)throw b.error;if(!b.data?.length)throw new Error('Empty bill: '+o.table_number);const c=await client.from('orders').select('*').eq('id',o.id).in('status',['open','ready_to_pay']).single();if(c.error)throw c.error;if(JSON.stringify(a.data)!==JSON.stringify(c.data)||Number(c.data.grand_total)!==Number(o.grand_total))throw new Error('Bill changed: '+o.table_number+' — reopen selection');const gross=b.data.reduce((n,x)=>n+Number(x.unit_price)*Number(x.quantity),0);const net=Math.max(0,gross-Number(c.data.discount));const expected=c.data.vat_mode==='inclusive'?net:net*(1+Number(c.data.vat_rate)/100);if(!Number.isFinite(expected)||Math.abs(expected-Number(c.data.grand_total))>1)throw new Error('Bill total mismatch: '+o.table_number);return {order:c.data,html:receiptHtml(batchPaper(c.data,b.data),logo)};}
 async function batchMarkReady(snapshot){
  const o=snapshot.order;
  const {data,error}=await client.from('orders').update({status:'ready_to_pay'}).eq('id',o.id).eq('updated_at',o.updated_at).eq('status',o.status).select('*').maybeSingle();
@@ -605,14 +719,14 @@ async function batchPrint(direct){
  batchLock(true);const sent=[],marked=[];let preview=false;
  try{
  if(direct){loadPrinterSettings();if(!printerSettings.printerName)throw new Error('Select printer in printer settings first');await connectQz()}
- const docs=[];for(const o of selected){$('#batchStatus').textContent='Loading: '+o.table_number;docs.push(await batchSnapshot(o))}
+ const logo=await prepareReceiptLogo();const docs=[];for(const o of selected){$('#batchStatus').textContent='Loading: '+o.table_number;docs.push(await batchSnapshot(o,logo))}
  if(direct){const conf=qz.configs.create(printerSettings.printerName,{copies:1,rasterize:true,margins:0,colorType:'grayscale'});for(const d of docs){$('#batchStatus').textContent='Sending: '+d.order.table_number;await qz.print(conf,[{type:'pixel',format:'html',flavor:'plain',data:d.html}]);sent.push(d.order.table_number);if(printerSettings.autoCut)await qz.print(qz.configs.create(printerSettings.printerName),[{type:'raw',format:'command',flavor:'plain',data:'\x1D\x56\x00'}]);await batchMarkReady(d);marked.push(d.order.table_number)}$('#batchStatus').textContent='ລໍຖ້າຄິດເງິນ: '+marked.join(', ');}
- else{const parser=new DOMParser(),parsed=docs.map(d=>parser.parseFromString(d.html,'text/html')),style=parsed[0].querySelector('style').textContent.replace('@page{size:80mm auto;margin:0}','@page{size:auto;margin:0}');popup.document.open();popup.document.write('<!doctype html><html><head><meta charset="utf-8"><style>'+style+'[hidden]{display:none!important}.receipt-paper{break-after:page;page-break-after:always}.receipt-paper:last-child{break-after:auto;page-break-after:auto}@media print{.batch-print-action{display:none}}</style></head><body><button class="batch-print-action" id="printAll">Print all</button><button class="batch-print-action" id="confirmPrinted">ຢືນຢັນພິມແລ້ວ</button>'+parsed.map(d=>d.body.innerHTML).join('')+'</body></html>');popup.document.close();preview=true;
+ else{const parser=new DOMParser(),parsed=docs.map(d=>parser.parseFromString(d.html,'text/html')),style=RECEIPT_DOCUMENT_CSS+RECEIPT_STANDARD_CSS;popup.document.open();popup.document.write('<!doctype html><html><head><meta charset="utf-8"><style>'+style+'[hidden]{display:none!important}.receipt-paper{break-after:page;page-break-after:always}.receipt-paper:last-child{break-after:auto;page-break-after:auto}@media print{.batch-print-action{display:none!important}html,body{margin:0!important;padding:0!important;height:auto!important;overflow:visible!important}}</style></head><body><button class="batch-print-action" id="printAll">Print all</button><button class="batch-print-action" id="confirmPrinted">ຢືນຢັນພິມແລ້ວ</button>'+parsed.map(d=>d.body.innerHTML).join('')+'</body></html>');popup.document.close();preview=true;
  const print=popup.document.getElementById('printAll'),done=popup.document.getElementById('confirmPrinted');done.disabled=true;print.onclick=async()=>{
    if(print.disabled)return;
    print.disabled=true;
    try{
-     if(popup.document.fonts)await popup.document.fonts.ready;
+     await waitReceiptAssets(popup.document,popup.document.body);
      if(popup.closed)return;
      installBrowserRollPages(popup.document,Array.from(popup.document.querySelectorAll('.receipt-paper')),true);
      popup.print();
