@@ -1,10 +1,10 @@
-const VERSION = "v929-clean-check-bill";
+const VERSION = "v930-large-receipt-text";
 const STATIC_CACHE = `tpg-static-${VERSION}`;
 const IMAGE_CACHE = `tpg-images-${VERSION}`;
 const CORE = [
   "./", "./index.html", "./admin.html", "./pos.html", "./reports.html",
   "./style.css", "./admin.css?v=927", "./pos.css?v=929", "./reports.css?v=921",
-  "./app.js", "./admin.js?v=927", "./pos.js?v=929", "./reports.js?v=922", "./stability.js",
+  "./app.js", "./admin.js?v=927", "./pos.js?v=930", "./reports.js?v=922", "./stability.js",
   "./config.js", "./logo.png", "./manifest.webmanifest"
 ];
 

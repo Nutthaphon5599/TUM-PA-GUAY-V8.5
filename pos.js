@@ -494,30 +494,31 @@ if (mobilePayBtn) {
 // Standard receipt layout for single, batch, and QZ printing.
 const RECEIPT_STANDARD_CSS = `
 .receipt-paper,.receipt-paper *{box-sizing:border-box}
-.receipt-paper{display:block;width:80mm;min-width:80mm;max-width:80mm;height:auto;min-height:0;max-height:none;margin:0;padding:3mm 4mm 3mm;background:#fff;color:#000;font-family:Arial,"Noto Sans Lao",sans-serif;font-size:16px;line-height:1.3;-webkit-print-color-adjust:exact;print-color-adjust:exact;text-rendering:optimizeLegibility}
+.receipt-paper{display:block;width:80mm;min-width:80mm;max-width:80mm;height:auto;min-height:0;max-height:none;margin:0;padding:3mm 4mm 3mm;background:#fff;color:#000;font-family:Arial,"Noto Sans Lao",sans-serif;font-size:17px;line-height:1.35;-webkit-print-color-adjust:exact;print-color-adjust:exact;text-rendering:optimizeLegibility}
 .receipt-paper [hidden]{display:none!important}
 .receipt-paper .receipt-logo{display:block;width:90px;height:90px;object-fit:contain;margin:0 auto 6px;filter:grayscale(100%) contrast(220%) brightness(.55);image-rendering:-webkit-optimize-contrast}
 .receipt-paper h1,.receipt-paper h2,.receipt-paper>p{text-align:center;margin:4px 0;color:#000}
-.receipt-paper h1{font-size:17px;font-weight:800;letter-spacing:.4px}
-.receipt-paper h2{font-size:13px;font-weight:800;border-top:1px dashed #000;border-bottom:1px dashed #000;padding:6px}
-.receipt-paper .pending-notice{font-size:11px;font-weight:700;line-height:1.4;border:1px dashed #000;padding:6px;text-align:center}
+.receipt-paper h1{font-size:19px;font-weight:800;letter-spacing:.4px}
+.receipt-paper h2{font-size:15px;font-weight:800;border-top:1px dashed #000;border-bottom:1px dashed #000;padding:6px}
+.receipt-paper .pending-notice{font-size:12px;font-weight:700;line-height:1.4;border:1px dashed #000;padding:6px;text-align:center}
 .receipt-paper .receipt-table{display:block;text-align:center;color:#000;font-size:48px;font-weight:900;line-height:1.25;margin:8px 0;white-space:nowrap}
 .receipt-paper .receipt-table b{font-weight:900}
 .receipt-paper .receipt-table.is-takeaway{font-size:20px}
-.receipt-paper .receipt-meta{font-size:12px;display:grid;gap:4px;margin:8px 0;color:#000}
+.receipt-paper .receipt-meta{font-size:15px;display:grid;gap:4px;margin:8px 0;color:#000;overflow-wrap:anywhere}
 .receipt-paper .receipt-meta b{font-weight:800}
-.receipt-paper table{width:100%;border-collapse:collapse;font-size:12px;color:#000}
+.receipt-paper table{width:100%;border-collapse:collapse;font-size:15px;color:#000;table-layout:auto}
 .receipt-paper th,.receipt-paper td{padding:4px 2px;border-bottom:1px dashed #000;text-align:left;vertical-align:top}
 .receipt-paper th{font-weight:800}
 .receipt-paper td{font-weight:600}
-.receipt-paper th:nth-child(2),.receipt-paper td:nth-child(2){text-align:center}
-.receipt-paper th:last-child,.receipt-paper td:last-child{text-align:right}
-.receipt-paper .receipt-totals p{display:flex;justify-content:space-between;font-size:12px;margin:5px 0;color:#000}
-.receipt-paper .receipt-totals p b{font-weight:800}
+.receipt-paper th:first-child,.receipt-paper td:first-child{overflow-wrap:anywhere}
+.receipt-paper th:nth-child(2),.receipt-paper td:nth-child(2){text-align:center;white-space:nowrap}
+.receipt-paper th:last-child,.receipt-paper td:last-child{text-align:right;white-space:nowrap}
+.receipt-paper .receipt-totals p{display:flex;justify-content:space-between;gap:6px;font-size:15px;margin:5px 0;color:#000}
+.receipt-paper .receipt-totals p b{font-weight:800;text-align:right;overflow-wrap:anywhere}
 .receipt-paper .receipt-totals .grand{font-size:17px;font-weight:800;color:#000;border-top:1px dashed #000;padding-top:8px;display:flex;flex-direction:column;align-items:stretch;gap:6px}
-.receipt-paper .receipt-totals .grand span{text-align:left;font-size:13px;font-weight:700}
-.receipt-paper .receipt-totals .grand b{display:block;text-align:right;font-size:20px;line-height:1.35;overflow-wrap:anywhere}
-.receipt-paper .thanks{font-size:12px;font-weight:700;margin-top:18px!important;color:#000}
+.receipt-paper .receipt-totals .grand span{text-align:left;font-size:14px;font-weight:700}
+.receipt-paper .receipt-totals .grand b{display:block;text-align:right;font-size:24px;line-height:1.35;overflow-wrap:anywhere}
+.receipt-paper .thanks{font-size:14px;font-weight:700;margin-top:18px!important;color:#000}
 @media print{.receipt-paper tr,.receipt-paper .receipt-totals{break-inside:avoid;page-break-inside:avoid}}
 `;
 const RECEIPT_DOCUMENT_CSS = `
