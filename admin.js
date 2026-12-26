@@ -122,7 +122,39 @@ dz.onclick=()=>fileInput.click();
 dz.addEventListener("drop",e=>handleFile(e.dataTransfer.files[0]));
 fileInput.onchange=e=>handleFile(e.target.files[0]);
 function handleFile(file){if(!file)return;if(file.size>5*1024*1024)return alert("ໄຟລ໌ຕ້ອງບໍ່ເກີນ 5 MB");if(!["image/jpeg","image/png","image/webp"].includes(file.type))return alert("ຮອງຮັບ JPG, PNG ແລະ WEBP");selectedFile=file;$("#imagePreview").src=URL.createObjectURL(file);$("#imagePreview").hidden=false}
-async function uploadImage(file,itemId){if(!file)return null;const ext=(file.name.split(".").pop()||"jpg").toLowerCase();const path=`menus/${itemId}-${Date.now()}.${ext}`;const {error}=await client.storage.from(cfg.STORAGE_BUCKET).upload(path,file,{cacheControl:"3600",upsert:false,contentType:file.type});if(error)throw error;return {url:client.storage.from(cfg.STORAGE_BUCKET).getPublicUrl(path).data.publicUrl,path}}
+// Shrink new menu photos before uploading; preserve aspect ratio and alpha.
+async function optimizeMenuImage(file){
+  if(file.size<=180*1024)return file;
+  let objectUrl;
+  try{
+    objectUrl=URL.createObjectURL(file);
+    const img=await new Promise((resolve,reject)=>{
+      const image=new Image();image.onload=()=>resolve(image);image.onerror=reject;image.src=objectUrl;
+    });
+    const width=img.naturalWidth,height=img.naturalHeight;
+    if(!width||!height)return file;
+    const scale=Math.min(1,1200/Math.max(width,height));
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.max(1,Math.round(width*scale));canvas.height=Math.max(1,Math.round(height*scale));
+    const context=canvas.getContext('2d');if(!context)return file;
+    context.drawImage(img,0,0,canvas.width,canvas.height);
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',0.84));
+    // Older browsers may not support encoding WebP. Never upload a larger replacement.
+    if(!blob||blob.type!=='image/webp'||blob.size>=file.size)return file;
+    return blob;
+  }catch(_){return file}
+  finally{if(objectUrl)URL.revokeObjectURL(objectUrl)}
+}
+async function uploadImage(file,itemId){
+  if(!file)return null;
+  const asset=await optimizeMenuImage(file);
+  const ext=({'image/webp':'webp','image/jpeg':'jpg','image/png':'png'})[asset.type]||(file.name.split('.').pop()||'jpg').toLowerCase();
+  // Each change gets a fresh URL; existing cached photos cannot mask the new image.
+  const path=`menus/${itemId}-${Date.now()}.${ext}`;
+  const {error}=await client.storage.from(cfg.STORAGE_BUCKET).upload(path,asset,{cacheControl:'604800',upsert:false,contentType:asset.type});
+  if(error)throw error;
+  return {url:client.storage.from(cfg.STORAGE_BUCKET).getPublicUrl(path).data.publicUrl,path};
+}
 
 $("#menuForm").onsubmit=async e=>{e.preventDefault();if(menuSaving||categoryBusy||categoryLoading||!categoriesLoaded)return;if(!categories.some(c=>c.id===$("#itemCategory").value))return alert("ກະລຸນາເລືອກໝວດ");const editId=$("#editId").value,id=editId||crypto.randomUUID();const payload={name_lo:$("#itemNameLo").value.trim(),name_th:$("#itemNameTh").value.trim()||null,name_en:$("#itemNameEn").value.trim()||null,category_id:$("#itemCategory").value,price:Number($("#itemPrice").value),sort_order:Number($("#itemOrder").value),variants:$("#itemVariants").value.split("/").map(x=>x.trim()).filter(Boolean),available:$("#itemAvailable").checked,featured:$("#itemFeatured").checked};menuSaving=true;updateCategoryControls();try{const image=await uploadImage(selectedFile,id);if(image){payload.image_url=image.url;payload.image_path=image.path}const query=editId?client.from("menu_items").update(payload).eq("id",editId):client.from("menu_items").insert({...payload,id});const {error}=await query;if(error)throw error;resetForm();await loadMenus();alert("ບັນທຶກສຳເລັດ")}catch(err){alert(err.message)}finally{menuSaving=false;updateCategoryControls()}}
 async function removeItem(item){if(!confirm(`ລຶບ ${item.name_lo}?`))return;const {error}=await client.from("menu_items").delete().eq("id",item.id);if(error)alert(error.message);else loadMenus()}

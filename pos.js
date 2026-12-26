@@ -1,12 +1,20 @@
 'use strict';
 const cfg=window.TPG_CONFIG;
 const $=s=>document.querySelector(s);
+// Reuse the connection to the menu image host as soon as the POS starts.
+try{
+  const origin=new URL(cfg.SUPABASE_URL).origin;
+  if(origin!=='null'&&!document.querySelector('link[rel="preconnect"][href="'+origin+'"]')){
+    const link=document.createElement('link');link.rel='preconnect';link.href=origin;link.crossOrigin='anonymous';document.head.appendChild(link);
+  }
+}catch(_){}
+
 let client=null,user=null,categories=[],menus=[],tables=[],allTables=[],orders=[],history=[],cart=[],currentOrder=null,lastPaidOrder=null;
 let restaurantSettings={vat_mode:"inclusive",vat_rate:10};
 const MENU_CACHE_KEY='tpg-v853-menu-cache';
 const LEGACY_MENU_CACHE_KEY='tpg-v83-final-menu-cache';
 const CACHE_MAX_AGE=24*60*60*1000;
-let menuImageObserver=null,menuRenderFrame=0;
+let menuRenderFrame=0;
 // V8.5.5 — multi-device table lock + realtime sync.
 const DEVICE_ID_KEY='tpg-v855-device-id';
 const DEVICE_ID=localStorage.getItem(DEVICE_ID_KEY)||((crypto.randomUUID&&crypto.randomUUID())||('dev-'+Date.now()+'-'+Math.random().toString(36).slice(2)));
@@ -203,30 +211,71 @@ async function loadHistory(more=false){
 
 
 function filteredMenus(){const q=$('#menuSearch').value.trim().toLowerCase(),cat=$('#categoryFilter').value;return menus.filter(m=>(cat==='all'||m.category_id===cat)&&`${m.name_lo||''} ${m.name_th||''} ${m.name_en||''}`.toLowerCase().includes(q))}
-function ensureMenuImageObserver(){
-  if(menuImageObserver||!('IntersectionObserver' in window))return;
-  menuImageObserver=new IntersectionObserver(entries=>{entries.forEach(entry=>{if(!entry.isIntersecting)return;const img=entry.target;const src=img.dataset.src;if(src){img.src=src;delete img.dataset.src}menuImageObserver.unobserve(img)})},{root:$('#menuGrid'),rootMargin:'450px 0px'});
-}
+// V9.1: keep one card per menu item so changing categories never reloads
+// an image merely because its DOM element was destroyed.
+const menuCardsById=new Map();
+const MAX_RETAINED_MENU_CARDS=240;
 let lastMenuRenderKey=null;
+function menuColumnCount(grid){
+  if(window.innerWidth<=760)return 2;
+  const tracks=getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).filter(v=>parseFloat(v)>0);
+  return tracks.length||Math.max(1,Math.floor((grid.clientWidth+12)/187));
+}
+function setMenuPhoto(entry,src,name,priority){
+  const img=entry.img;
+  img.loading=priority==='low'?'lazy':'eager';
+  img.setAttribute('fetchpriority',priority);
+  if(entry.source===src&&!entry.failed)return;
+  entry.source=src;entry.failed=false;
+  img.onerror=()=>{
+    // Clear a failed cached response rather than keeping a permanently broken image.
+    if(entry.source!==src)return;
+    entry.failed=true;img.onerror=null;img.src=placeholder(name);
+    try{
+      const url=new URL(src,location.href);
+      if(url.protocol==='https:'||url.protocol==='http:'){
+        navigator.serviceWorker?.controller?.postMessage({type:'TPG_INVALIDATE_MENU_IMAGE',url:url.href});
+      }
+    }catch(_){}
+  };
+  img.src=src;
+}
+function getMenuCard(m,priority){
+  let entry=menuCardsById.get(m.id);
+  if(!entry){
+    const el=document.createElement('article');el.className='menu-card';
+    el.innerHTML='<img alt="" decoding="async"><div><h3></h3><strong></strong></div>';
+    entry={el,img:el.querySelector('img'),name:el.querySelector('h3'),price:el.querySelector('strong'),source:null,failed:false};
+    menuCardsById.set(m.id,entry);
+  }
+  const name=m.name_lo||m.name_th||m.name_en||'';
+  entry.name.textContent=name;entry.price.textContent=money(m.price);
+  entry.el.onclick=()=>addToCart(m);
+  setMenuPhoto(entry,m.image_url||placeholder(name),name,priority);
+  return entry.el;
+}
 function renderMenus(){
   const grid=$('#menuGrid');if(!grid)return;
   if(menuRenderFrame)cancelAnimationFrame(menuRenderFrame);
   menuRenderFrame=requestAnimationFrame(()=>{
-    const list=filteredMenus(),key=JSON.stringify(list.map(m=>[m.id,m.name_lo,m.name_th,m.name_en,m.price,m.image_url]));
+    menuRenderFrame=0;
+    const list=filteredMenus(),key=JSON.stringify(list.map(m=>[m.id,m.category_id,m.name_lo,m.name_th,m.name_en,m.price,m.image_url]));
+    // Prune deleted/unavailable items while retaining photos of other categories.
+    const liveIds=new Set(menus.map(m=>m.id));
+    for(const id of menuCardsById.keys())if(!liveIds.has(id))menuCardsById.delete(id);
     if(key===lastMenuRenderKey)return;
-    if(menuImageObserver)menuImageObserver.disconnect();
-    const frag=document.createDocumentFragment();
-    list.forEach((m,i)=>{
-      const el=document.createElement('article');el.className='menu-card';
-      const src=m.image_url||placeholder(m.name_lo);
-      const eager=i<12;
-      el.innerHTML=`<img alt="" loading="${eager?'eager':'lazy'}" decoding="async" fetchpriority="${eager?'high':'low'}"><div><h3>${m.name_lo||m.name_th||m.name_en}</h3><strong>${money(m.price)}</strong></div>`;
-      const img=el.querySelector('img');
-      img.onerror=()=>{img.onerror=null;img.src=placeholder(m.name_lo)};
-      img.src=src;
-      el.onclick=()=>addToCart(m);frag.appendChild(el);
-    });
-    grid.replaceChildren(frag);lastMenuRenderKey=key;
+    const columns=menuColumnCount(grid),frag=document.createDocumentFragment();
+    list.forEach((m,i)=>frag.appendChild(getMenuCard(m,i<columns?'high':i<columns*2?'auto':'low')));
+    grid.replaceChildren(frag);
+    // Bound retained, detached cards for restaurants with much larger catalogs.
+    if(menuCardsById.size>MAX_RETAINED_MENU_CARDS){
+      const visibleIds=new Set(list.map(m=>m.id));
+      for(const id of menuCardsById.keys()){
+        if(menuCardsById.size<=MAX_RETAINED_MENU_CARDS)break;
+        if(!visibleIds.has(id))menuCardsById.delete(id);
+      }
+    }
+    lastMenuRenderKey=key;
   });
 }
 let menuSearchTimer=0;$('#menuSearch').oninput=()=>{clearTimeout(menuSearchTimer);menuSearchTimer=setTimeout(renderMenus,60)};$('#categoryFilter').onchange=()=>{syncCategoryPicker();renderMenus()};

@@ -1,10 +1,12 @@
-const VERSION = "v931-category-picker";
+const VERSION = "v932-fast-images";
 const STATIC_CACHE = `tpg-static-${VERSION}`;
-const IMAGE_CACHE = `tpg-images-${VERSION}`;
+// Reuse the preceding version’s image cache on upgrades. Menu upload URLs are unique.
+const IMAGE_CACHE = "tpg-images-v931-category-picker";
+const MAX_IMAGE_ENTRIES = 240;
 const CORE = [
   "./", "./index.html", "./admin.html", "./pos.html", "./reports.html",
   "./style.css", "./admin.css?v=927", "./pos.css?v=931", "./reports.css?v=921",
-  "./app.js", "./admin.js?v=927", "./pos.js?v=931", "./reports.js?v=922", "./stability.js",
+  "./app.js", "./admin.js?v=932", "./pos.js?v=932", "./reports.js?v=922", "./stability.js",
   "./config.js", "./logo.png", "./manifest.webmanifest"
 ];
 
@@ -30,15 +32,77 @@ async function networkFirst(request) {
   }
 }
 
-async function staleWhileRevalidate(request) {
-  const cache = await caches.open(IMAGE_CACHE);
-  const cached = await cache.match(request);
-  const update = fetch(request).then((response) => {
-    if (response && (response.ok || response.type === "opaque")) cache.put(request, response.clone());
+function isPublicMenuImage(url) {
+  return /^https?:$/.test(url.protocol) &&
+    /\/storage\/v1\/object\/public\/[^/]+\/menus\//.test(url.pathname);
+}
+function isVersionedMenuImage(url) {
+  return isPublicMenuImage(url) && /-\d{13}\.(?:jpe?g|png|webp)$/i.test(url.pathname);
+}
+
+let putsSinceTrim = 16, trimming = null;
+function trimImageCache(cache, reserve = 0) {
+  if (trimming) return trimming;
+  trimming = (async () => {
+    try {
+      const keys = await cache.keys();
+      const count = Math.max(reserve, keys.length - MAX_IMAGE_ENTRIES + reserve);
+      await Promise.all(keys.slice(0, count).map(key => cache.delete(key)));
+    } catch (_) {
+      // Cache quota/access failures must not prevent image display.
+    }
+  })().finally(() => { trimming = null; });
+  return trimming;
+}
+async function storeImage(cache, request, response) {
+  try {
+    await cache.put(request, response);
+    if (++putsSinceTrim >= 16) {
+      putsSinceTrim = 0;
+      await trimImageCache(cache);
+    }
+  } catch (_) {
+    // Free some older entries if storage is full; the original response still displays.
+    await trimImageCache(cache, 12);
+  }
+}
+async function imageResponse(event, url) {
+  const request = event.request;
+  let cache, cached;
+  try {
+    cache = await caches.open(IMAGE_CACHE);
+    cached = await cache.match(request);
+    if (cached?.type === "opaque" && request.mode !== "no-cors") cached = null;
+  } catch (_) {
+    return fetch(request);
+  }
+  const forceRefresh = request.cache === "reload" || request.cache === "no-store";
+  // New uploads have a different timestamped path. Reuse these immediately,
+  // without a background network request on every category switch.
+  if (cached && !forceRefresh && isVersionedMenuImage(url)) return cached;
+
+  // Revalidate unversioned images (logos, manually edited URLs) as before.
+  const update = fetch(request).then(response => {
+    if (request.cache !== "no-store" &&
+        (response.ok || response.type === "opaque")) {
+      const saved = storeImage(cache, request, response.clone());
+      event.waitUntil(saved);
+    }
     return response;
   }).catch(() => null);
-  return cached || update || Response.error();
+  event.waitUntil(update.then(() => undefined));
+  if (cached && !forceRefresh) return cached;
+  return (await update) || cached || Response.error();
 }
+
+self.addEventListener("message", event => {
+  if (event.data?.type !== "TPG_INVALIDATE_MENU_IMAGE") return;
+  try {
+    const url = new URL(event.data.url);
+    if (!isPublicMenuImage(url)) return;
+    event.waitUntil(caches.open(IMAGE_CACHE).then(cache => cache.delete(url.href)).catch(() => {}));
+  } catch (_) {}
+});
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
@@ -46,7 +110,7 @@ self.addEventListener("fetch", (event) => {
 
   // Cache menu images even when they come from Supabase Storage (cross-origin).
   if (event.request.destination === "image") {
-    event.respondWith(staleWhileRevalidate(event.request));
+    event.respondWith(imageResponse(event, url));
     return;
   }
 
