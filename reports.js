@@ -28,9 +28,121 @@ function setupDateControl(id,pickerId){
 function localStart(v){return new Date(v+"T00:00:00+07:00").toISOString()}
 function localEnd(v){return new Date(v+"T23:59:59.999+07:00").toISOString()}
 function normalize(v){return String(v||"").trim().toLocaleLowerCase().replace(/\s+/g," ")}
-function setToday(){const d=new Date();$("#dateFrom").value=$("#dateTo").value=isoDate(d);syncDateDisplay("#dateFrom");syncDateDisplay("#dateTo")}
-function setMonth(){const d=new Date();$("#dateFrom").value=isoDate(d).slice(0,7)+"-01";$("#dateTo").value=isoDate(d);syncDateDisplay("#dateFrom");syncDateDisplay("#dateTo")}
-setupDateControl("#dateFrom","#dateFromPicker");setupDateControl("#dateTo","#dateToPicker");setMonth();$("#todayBtn").onclick=()=>{setToday();loadReport()};$("#monthBtn").onclick=()=>{setMonth();loadReport()};
+// V9.1: report date shortcuts. Use Lao business days (UTC+7), not device timezone.
+function shiftReportDate(iso,days){
+  const date=new Date(iso+"T00:00:00Z");date.setUTCDate(date.getUTCDate()+days);
+  return date.toISOString().slice(0,10);
+}
+function reportMonthStart(iso){return iso.slice(0,7)+"-01"}
+function shiftReportMonth(iso,months){
+  const d=new Date(reportMonthStart(iso)+"T00:00:00Z");d.setUTCMonth(d.getUTCMonth()+months);
+  return d.toISOString().slice(0,10);
+}
+function presetReportRange(preset,today=isoDate(new Date())){
+  const month=reportMonthStart(today),yesterday=shiftReportDate(today,-1);
+  switch(preset){
+    case "today":return [today,today];
+    case "yesterday":return [yesterday,yesterday];
+    case "week":return [shiftReportDate(today,-6),today];
+    case "month":return [month,today];
+    case "lastMonth":return [shiftReportMonth(month,-1),shiftReportDate(month,-1)];
+    default:return null;
+  }
+}
+const reportPresetButtons=Array.from(document.querySelectorAll("[data-report-preset]"));
+let reportCalendarMonth=null;
+function enteredReportRange(){
+  return [parseDisplayDate($("#dateFromDisplay").value),parseDisplayDate($("#dateToDisplay").value)];
+}
+function syncReportDateShortcuts(){
+  const [from,to]=enteredReportRange(),today=isoDate(new Date());
+  // Prefer the user's explicit preset when ranges coincide (e.g. first day of a month).
+  const matches=reportPresetButtons.filter(button=>{
+    const range=presetReportRange(button.dataset.reportPreset,today);
+    return range&&range[0]===from&&range[1]===to;
+  });
+  const active=matches.find(button=>button.dataset.reportPreset===selectedReportPreset)||matches[0];
+  for(const button of reportPresetButtons)button.setAttribute("aria-pressed",String(button===active));
+  $("#reportCalendarLabel").textContent=from&&from===to?displayDate(from):"ເລືອກວັນທີ";
+  const valid=Boolean(from&&to&&from<=to);
+  $("#previousReportDay").disabled=!valid;
+  $("#nextReportDay").disabled=!valid||to>=today;
+}
+let selectedReportPreset="month";
+function closeReportCalendar(focusToggle=false){
+  $("#reportCalendar").hidden=true;$("#reportCalendarToggle").setAttribute("aria-expanded","false");
+  if(focusToggle)$("#reportCalendarToggle").focus({preventScroll:true});
+}
+function setReportRange(from,to,{load=true,preset=null}={}){
+  selectedReportPreset=preset;
+  $("#dateFrom").value=from;$("#dateTo").value=to;
+  syncDateDisplay("#dateFrom");syncDateDisplay("#dateTo");
+  for(const id of ["#dateFromDisplay","#dateToDisplay"])$(id).setCustomValidity("");
+  closeReportCalendar();syncReportDateShortcuts();
+  if(load)return loadReport();
+}
+function applyReportPreset(preset,load=true){
+  const range=presetReportRange(preset);if(range)return setReportRange(...range,{load,preset});
+}
+function stepReportDay(days){
+  const [from,to]=enteredReportRange(),today=isoDate(new Date());
+  if(!from||!to||from>to)return;
+  // A range is anchored at its last day; navigation switches to a single day.
+  const day=shiftReportDate(to>today?today:to,days);
+  if(day>today)return;
+  return setReportRange(day,day);
+}
+function calendarMonthCells(month){
+  const first=new Date(reportMonthStart(month)+"T00:00:00Z");
+  const offset=(first.getUTCDay()+6)%7; // Monday first
+  const end=shiftReportDate(shiftReportMonth(month,1),-1);
+  const count=Number(end.slice(-2));
+  return [...Array(offset).fill(null),...Array.from({length:count},(_,i)=>shiftReportDate(month,i))];
+}
+function renderReportCalendar(){
+  const today=isoDate(new Date()),[from,to]=enteredReportRange();
+  $("#reportCalendarMonth").textContent=reportCalendarMonth.slice(5,7)+"/"+reportCalendarMonth.slice(0,4);
+  $("#nextReportMonth").disabled=reportCalendarMonth>=reportMonthStart(today);
+  const frag=document.createDocumentFragment();
+  for(const day of calendarMonthCells(reportCalendarMonth)){
+    if(!day){
+      const blank=document.createElement("span");blank.setAttribute("aria-hidden","true");frag.appendChild(blank);continue;
+    }
+    const button=document.createElement("button");button.type="button";button.textContent=String(Number(day.slice(-2)));
+    button.setAttribute("aria-label",displayDate(day));
+    button.setAttribute("aria-pressed",String(day===from&&day===to));
+    if(day===today)button.setAttribute("aria-current","date");
+    button.disabled=day>today;
+    button.onclick=()=>{setReportRange(day,day);$("#reportCalendarToggle").focus({preventScroll:true})};
+    frag.appendChild(button);
+  }
+  $("#reportCalendarDays").replaceChildren(frag);
+}
+function toggleReportCalendar(){
+  if(!$("#reportCalendar").hidden){closeReportCalendar();return}
+  const today=isoDate(new Date()),[,to]=enteredReportRange();
+  reportCalendarMonth=reportMonthStart(to&&to<=today?to:today);
+  $("#reportCalendar").hidden=false;$("#reportCalendarToggle").setAttribute("aria-expanded","true");
+  renderReportCalendar();
+}
+setupDateControl("#dateFrom","#dateFromPicker");setupDateControl("#dateTo","#dateToPicker");
+for(const id of ["#dateFrom","#dateTo","#dateFromDisplay","#dateToDisplay"]){
+  $(id).addEventListener("change",()=>{selectedReportPreset=null;syncReportDateShortcuts();if(!$("#reportCalendar").hidden)renderReportCalendar()});
+  if(id.endsWith("Display")){
+    $(id).addEventListener("input",()=>{selectedReportPreset=null;syncReportDateShortcuts()});
+    $(id).addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();loadReport()}});
+  }
+}
+for(const button of reportPresetButtons)button.onclick=()=>applyReportPreset(button.dataset.reportPreset);
+$("#previousReportDay").onclick=()=>stepReportDay(-1);
+$("#nextReportDay").onclick=()=>stepReportDay(1);
+$("#reportCalendarToggle").onclick=toggleReportCalendar;
+$("#previousReportMonth").onclick=()=>{reportCalendarMonth=shiftReportMonth(reportCalendarMonth,-1);renderReportCalendar()};
+$("#nextReportMonth").onclick=()=>{if(reportCalendarMonth<reportMonthStart(isoDate(new Date()))){reportCalendarMonth=shiftReportMonth(reportCalendarMonth,1);renderReportCalendar()}};
+$("#reportCalendar").addEventListener("keydown",event=>{if(event.key==="Escape"){event.preventDefault();closeReportCalendar(true)}});
+$("#reportCalendarToggle").addEventListener("keydown",event=>{if(event.key==="Escape"&&!$("#reportCalendar").hidden){event.preventDefault();closeReportCalendar(true)}});
+// Preserve the original default of month-to-date.
+applyReportPreset("month",false);
 async function enter(u){user=u;$("#login").hidden=true;$("#app").hidden=false;$("#logout").hidden=false;$("#userEmail").textContent=u.email||"";await loadReport()}
 async function init(){if(!client)return;const session=await window.TPG_STABILITY.ensureSession();if(session)await enter(session.user)}
 $("#loginBtn").onclick=async()=>{const {data,error}=await client.auth.signInWithPassword({email:$("#email").value.trim(),password:$("#password").value});if(error)$("#loginStatus").textContent=error.message;else enter(data.user)};
@@ -73,6 +185,7 @@ async function loadReport(){
   try{
     if(!syncDateInput("#dateFrom")||!syncDateInput("#dateTo"))throw new Error("ກະລຸນາໃສ່ວັນທີແບບ DD/MM/YYYY");
     const from=$("#dateFrom").value,to=$("#dateTo").value;if(!from||!to||from>to)throw new Error("Invalid date range");
+    syncReportDateShortcuts();
     const bill=$("#billSearch").value.trim(),table=$("#tableSearch").value;
     const filters={from,to,bill,table},key=JSON.stringify(filters);
     if(key===pendingKey)return; // same request is already running

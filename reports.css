@@ -105,3 +105,57 @@ header{width:100%;min-width:0}
 }
 
 #reportStatus{color:#53645b;font-size:14px;margin:12px 0}#reportContent[hidden]{display:none!important}.payment-warning{border:1px solid #d5ab66;border-radius:9px;padding:12px;margin:10px 0;color:#805010;overflow-wrap:anywhere}.payment-warning p{font-size:12px}.actions button:disabled{opacity:.5;cursor:not-allowed}
+
+/* V9.1 — compact date shortcuts and a single-day calendar, separate from range filters. */
+.report-date-shortcuts{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px 16px;
+  margin:18px 0 0;padding:12px 14px;background:#fff;border:1px solid #e1e7e2;border-radius:14px;
+}
+.report-date-shortcuts+.filters{margin-top:9px}
+.report-presets,.report-day-nav{display:flex;flex-wrap:wrap;gap:7px;align-items:center;min-width:0}
+.report-date-shortcuts button{
+  color:#173e2a;background:#f8faf8;border:1px solid #d3ddd5;border-radius:9px;
+  padding:9px 12px;min-height:40px;cursor:pointer;
+  font-family:inherit;font-size:14px;font-weight:600;line-height:1.5;
+  touch-action:manipulation;-webkit-appearance:none;appearance:none;
+}
+.report-presets button[aria-pressed="true"],.report-calendar-days button[aria-pressed="true"]{
+  background:#0b5b3e;border-color:#0b5b3e;color:white;
+}
+.report-date-shortcuts button:disabled{cursor:default;color:#8d9890;background:#f4f6f4;opacity:.6}
+.report-date-shortcuts button:focus-visible{outline:3px solid #c9a45a;outline-offset:2px}
+.report-day-nav{flex-wrap:nowrap}
+.report-day-nav button{display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.report-day-nav button>span[aria-hidden="true"]{font-size:21px;line-height:1}
+#reportCalendarToggle{background:#fff;border-color:#9aafa0;min-width:145px;font-variant-numeric:tabular-nums}
+#reportCalendarToggle[aria-expanded="true"]{border-color:#0b5b3e;background:#edf5ef}
+#reportCalendarToggle>span[aria-hidden="true"]{font-size:16px}
+.report-calendar[hidden]{display:none!important}
+.report-calendar{grid-column:1/-1;justify-self:end;width:350px;min-width:0;max-width:100%;padding:10px;border:1px solid #cddbd1;border-radius:11px;background:#f9fbf9}
+.report-calendar-month{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;text-align:center;gap:8px;margin-bottom:8px}
+.report-calendar-month strong{font-size:16px;font-variant-numeric:tabular-nums}
+.report-calendar-month button{font-size:24px;padding:0}
+.report-calendar-weekdays,.report-calendar-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
+.report-calendar-weekdays{font-size:12px;font-weight:700;color:#64766b;margin-bottom:5px}
+.report-calendar-days button{padding:4px 0;min-height:40px;font-size:15px;font-variant-numeric:tabular-nums}
+.report-calendar-days button[aria-current="date"]:not([aria-pressed="true"]){border-color:#0b5b3e;box-shadow:inset 0 0 0 1px #0b5b3e}
+@media(max-width:950px){
+  .report-date-shortcuts{grid-template-columns:minmax(0,1fr)}
+  .report-day-nav,.report-calendar{justify-self:start}
+}
+@media(max-width:700px){
+  .report-date-shortcuts{padding:10px;gap:10px;align-items:stretch}
+  .report-presets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%}
+  .report-presets button{padding:7px 5px;min-height:44px;font-size:14px;white-space:normal}
+  .report-day-nav{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,1fr);width:100%;gap:5px}
+  .report-day-nav button{padding:6px 4px;min-width:0;min-height:44px;white-space:normal;font-size:13px;gap:3px}
+  #reportCalendarToggle{min-width:0}
+  #reportCalendarToggle>span[aria-hidden="true"]{font-size:14px}
+  .report-calendar{width:100%;padding:8px}
+  .report-calendar-days button{min-height:42px;padding:2px 0}
+}
+@media(max-width:350px){
+  .report-presets{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .report-day-nav button{font-size:12px}
+  #reportCalendarToggle>span[aria-hidden="true"]{display:none}
+}
