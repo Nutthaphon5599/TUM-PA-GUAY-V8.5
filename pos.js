@@ -499,6 +499,21 @@ function renderReceiptItems(body,items){
    body.append(tr);
  }
 }
+// V9.1: exact byte payload from the shop's supplied static BCEL LAO QR.
+// Embedded as a lossless PNG so browser, batch and QZ printing need no QR network request.
+const PAYMENT_QR_PNG='data:image/png;base64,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';
+function setReceiptPaymentQr(paper,pending,total){
+  const section=paper?.querySelector('.receipt-payment-qr');
+  const img=section?.querySelector('.receipt-payment-code');
+  const show=Boolean(pending)&&Number.isFinite(Number(total))&&Number(total)>0;
+  if(!section||!img){
+    if(show)throw new Error('Payment QR layout unavailable / Refresh POS');
+    return;
+  }
+  section.hidden=!show;
+  if(show)img.src=PAYMENT_QR_PNG;
+  else img.removeAttribute('src');
+}
 function showReceipt(order,t,mode='paid'){
   if(window.innerWidth<=1180)setCartOpen(false);
   const pending=mode==='pending';
@@ -516,6 +531,7 @@ function showReceipt(order,t,mode='paid'){
   $('#rVatLabel').textContent = validVatRate ? `VAT (${Number(receiptVatRate)}%)` : 'VAT';
   $('#rVat').textContent=money(t.vat);
   $('#rTotal').textContent=money(t.grand);
+  setReceiptPaymentQr($('#receipt .receipt-paper'),pending,t.grand);
 
   const paid=!pending && lastPaymentDetails;
   const methodRow=$('#rPaymentRow'),receivedRow=$('#rReceivedRow'),changeRow=$('#rChangeRow');
@@ -613,6 +629,11 @@ const RECEIPT_STANDARD_CSS = `
 .receipt-paper .receipt-totals .grand{font-size:17px;font-weight:800;color:#000;border-top:1px dashed #000;padding-top:8px;display:flex;flex-direction:column;align-items:stretch;gap:6px}
 .receipt-paper .receipt-totals .grand span{text-align:left;font-size:14px;font-weight:700}
 .receipt-paper .receipt-totals .grand b{display:block;text-align:right;font-size:24px;line-height:1.35;overflow-wrap:anywhere}
+/* Static payment QR: keep the white quiet zone, no logo filters or clipping. */
+.receipt-paper .receipt-payment-qr{text-align:center;display:block;margin:12px 0 0;color:#000;break-inside:avoid;page-break-inside:avoid}
+.receipt-paper .receipt-payment-qr-title{font-size:15px;line-height:1.45;font-weight:800;color:#000}
+.receipt-paper .receipt-payment-code{display:block;width:50mm;height:auto;max-width:100%;aspect-ratio:1;object-fit:contain;margin:3px auto;background:#fff;filter:none;image-rendering:crisp-edges;image-rendering:pixelated}
+.receipt-paper .receipt-payment-qr-note{font-size:13px;line-height:1.5;font-weight:700;color:#000}
 .receipt-paper .thanks{font-size:14px;font-weight:700;margin-top:18px!important;color:#000}
 @media print{.receipt-paper tr,.receipt-paper .receipt-totals{break-inside:avoid;page-break-inside:avoid}}
 `;
@@ -629,12 +650,12 @@ document.head.append(standardReceiptStyle);
 // Embed the existing logo once at print resolution. No missing-image bills and
 // no repeated downloads during batch printing. Reject instead of silently printing a blank logo.
 let receiptLogoPromise=null;
-function printImageReady(img,timeout=12000){
+function printImageReady(img,timeout=12000,errorMessage='ໂຫຼດໂລໂກ້ບໍ່ສຳເລັດ / Logo not loaded'){
  return new Promise((resolve,reject)=>{
    let timer;
    const cleanup=()=>{clearTimeout(timer);img.removeEventListener('load',loaded);img.removeEventListener('error',failed)};
-   const loaded=()=>{cleanup();if(img.naturalWidth&&img.naturalHeight)resolve(img);else reject(new Error('ໂຫຼດໂລໂກ້ບໍ່ສຳເລັດ / Logo not loaded'))};
-   const failed=()=>{cleanup();reject(new Error('ໂຫຼດໂລໂກ້ບໍ່ສຳເລັດ / Logo not loaded'))};
+   const loaded=()=>{cleanup();if(img.naturalWidth&&img.naturalHeight)resolve(img);else reject(new Error(errorMessage))};
+   const failed=()=>{cleanup();reject(new Error(errorMessage))};
    if(img.complete){if(img.naturalWidth&&img.naturalHeight)loaded();else failed();return}
    img.addEventListener('load',loaded,{once:true});img.addEventListener('error',failed,{once:true});
    timer=setTimeout(failed,timeout);
@@ -662,12 +683,32 @@ function prepareReceiptLogo(){
  }
  return receiptLogoPromise;
 }
+let receiptPaymentQrPromise=null;
+function prepareReceiptPaymentQr(source){
+ const section=source.querySelector('.receipt-payment-qr');
+ if(!section||section.hidden)return Promise.resolve();
+ const img=section.querySelector('.receipt-payment-code');
+ if(!img||img.getAttribute('src')!==PAYMENT_QR_PNG)return Promise.reject(new Error('Payment QR not prepared'));
+ if(!receiptPaymentQrPromise){
+   receiptPaymentQrPromise=(async()=>{
+     const check=new Image();check.src=PAYMENT_QR_PNG;
+     await printImageReady(check,12000,'Payment QR not loaded');
+     if(typeof check.decode==='function')await check.decode();
+   })().catch(err=>{receiptPaymentQrPromise=null;throw err});
+ }
+ return receiptPaymentQrPromise;
+}
 function clonePrintableReceipt(source,logo){
  const paper=source.cloneNode(true);
  // The live check-bill screen retains its pending status and warning.
  // All printed copies omit the check-bill heading and explanatory notice only.
  const pendingNotice=paper.querySelector('#rPendingNotice');
- if(pendingNotice && !pendingNotice.hidden)paper.querySelector('#rReceiptTitle')?.remove();
+ const pending=Boolean(pendingNotice&&!pendingNotice.hidden);
+ if(pending)paper.querySelector('#rReceiptTitle')?.remove();
+ const qr=paper.querySelector('.receipt-payment-qr');
+ // Paid receipts and zero-total check bills contain no payment QR, including in their printed HTML.
+ if(!pending||qr?.hidden)qr?.remove();
+ else if(!qr?.querySelector('.receipt-payment-code')||qr.querySelector('.receipt-payment-code').getAttribute('src')!==PAYMENT_QR_PNG)throw new Error('Payment QR not prepared');
  pendingNotice?.remove();
  if(!logo||!logo.startsWith('data:image/png;base64,'))throw new Error('Logo not prepared');
  const img=paper.querySelector('.receipt-logo');
@@ -678,8 +719,8 @@ function clonePrintableReceipt(source,logo){
  return paper;
 }
 async function waitReceiptAssets(doc,root){
- await Promise.all(Array.from(root.querySelectorAll('.receipt-logo')).map(async img=>{
-   await printImageReady(img);
+ await Promise.all(Array.from(root.querySelectorAll('.receipt-logo, .receipt-payment-qr:not([hidden]) .receipt-payment-code')).map(async img=>{
+   await printImageReady(img,12000,img.classList.contains('receipt-payment-code')?'Payment QR not loaded':undefined);
    if(typeof img.decode==='function')await img.decode();
  }));
  if(doc.fonts)await doc.fonts.ready;
@@ -752,7 +793,7 @@ function receiptHtml(source,logo){
  const paper=clonePrintableReceipt(source,logo);
  return `<!doctype html><html lang="lo"><head><meta charset="utf-8"><style>${RECEIPT_DOCUMENT_CSS}${RECEIPT_STANDARD_CSS}</style></head><body>${paper.outerHTML}</body></html>`;
 }
-async function directPrintReceipt(){const source=$('.receipt-paper').cloneNode(true);loadPrinterSettings();if(!printerSettings.printerName){openPrinterModal();throw new Error('ກະລຸນາເລືອກປຣິນເຕີກ່ອນ')};await connectQz();const config=qz.configs.create(printerSettings.printerName,{copies:1,rasterize:true,margins:0,colorType:'grayscale'});const logo=await prepareReceiptLogo();await qz.print(config,[{type:'pixel',format:'html',flavor:'plain',data:receiptHtml(source,logo)}]);const commands=[];if(printerSettings.openDrawer)commands.push('\x1B\x70\x00\x19\xFA');if(printerSettings.autoCut)commands.push('\x1D\x56\x00');if(commands.length)await qz.print(qz.configs.create(printerSettings.printerName),[{type:'raw',format:'command',flavor:'plain',data:commands.join('')}]);$('#printerStatus').textContent='ພິມສຳເລັດ'}
+async function directPrintReceipt(){const source=$('.receipt-paper').cloneNode(true);loadPrinterSettings();if(!printerSettings.printerName){openPrinterModal();throw new Error('ກະລຸນາເລືອກປຣິນເຕີກ່ອນ')};await connectQz();const config=qz.configs.create(printerSettings.printerName,{copies:1,rasterize:true,margins:0,colorType:'grayscale'});const logo=await prepareReceiptLogo();await prepareReceiptPaymentQr(source);await qz.print(config,[{type:'pixel',format:'html',flavor:'plain',data:receiptHtml(source,logo)}]);const commands=[];if(printerSettings.openDrawer)commands.push('\x1B\x70\x00\x19\xFA');if(printerSettings.autoCut)commands.push('\x1D\x56\x00');if(commands.length)await qz.print(qz.configs.create(printerSettings.printerName),[{type:'raw',format:'command',flavor:'plain',data:commands.join('')}]);$('#printerStatus').textContent='ພິມສຳເລັດ'}
 loadPrinterSettings();
 
 function renderHistory(){
@@ -803,8 +844,8 @@ $('#batchOpen').onclick=async()=>{if(batchBusy)return;$('#batchModal').hidden=fa
 $('#batchClose').onclick=()=>{if(!batchBusy)$('#batchModal').hidden=true};
 $('#batchAll').onclick=()=>{$('#batchList').querySelectorAll('input').forEach(x=>x.checked=true);batchCount()};
 $('#batchNone').onclick=()=>{$('#batchList').querySelectorAll('input').forEach(x=>x.checked=false);batchCount()};
-function batchPaper(o,items){const paper=$('.receipt-paper').cloneNode(true);const put=(id,v)=>paper.querySelector('#'+id).textContent=v;put('rReceiptTitle','CHECK BILL / ບິນກວດສອບກ່ອນຄິດເງິນ');paper.querySelector('#rPendingNotice').hidden=false;for(const id of ['rPaymentRow','rReceivedRow','rChangeRow'])paper.querySelector('#'+id).hidden=true;put('rOrderNo',o.order_number);put('rDate',new Date().toLocaleString('en-GB',{calendar:'gregory',numberingSystem:'latn',timeZone:'Asia/Vientiane',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).replace(',',''));put('rTable',o.table_number);paper.querySelector('#rTable').parentElement.classList.remove('is-takeaway');renderReceiptItems(paper.querySelector('#rItems'),items);put('rSubtotal',money(o.subtotal));put('rDiscount',money(o.discount));put('rVatLabel',o.vat_rate!=null&&Number.isFinite(Number(o.vat_rate))?`VAT (${Number(o.vat_rate)}%)`:'VAT');put('rVat',money(o.vat_amount));put('rTotal',money(o.grand_total));return paper;}
-async function batchSnapshot(o,logo){const a=await client.from('orders').select('*').eq('id',o.id).in('status',['open','ready_to_pay']).single();if(a.error)throw a.error;const b=await client.from('order_items').select('*').eq('order_id',o.id).order('created_at');if(b.error)throw b.error;if(!b.data?.length)throw new Error('Empty bill: '+o.table_number);const c=await client.from('orders').select('*').eq('id',o.id).in('status',['open','ready_to_pay']).single();if(c.error)throw c.error;if(JSON.stringify(a.data)!==JSON.stringify(c.data)||Number(c.data.grand_total)!==Number(o.grand_total))throw new Error('Bill changed: '+o.table_number+' — reopen selection');const gross=b.data.reduce((n,x)=>n+Number(x.unit_price)*Number(x.quantity),0);const net=Math.max(0,gross-Number(c.data.discount));const expected=c.data.vat_mode==='inclusive'?net:net*(1+Number(c.data.vat_rate)/100);if(!Number.isFinite(expected)||Math.abs(expected-Number(c.data.grand_total))>1)throw new Error('Bill total mismatch: '+o.table_number);return {order:c.data,html:receiptHtml(batchPaper(c.data,b.data),logo)};}
+function batchPaper(o,items){const paper=$('.receipt-paper').cloneNode(true);const put=(id,v)=>paper.querySelector('#'+id).textContent=v;put('rReceiptTitle','CHECK BILL / ບິນກວດສອບກ່ອນຄິດເງິນ');paper.querySelector('#rPendingNotice').hidden=false;for(const id of ['rPaymentRow','rReceivedRow','rChangeRow'])paper.querySelector('#'+id).hidden=true;put('rOrderNo',o.order_number);put('rDate',new Date().toLocaleString('en-GB',{calendar:'gregory',numberingSystem:'latn',timeZone:'Asia/Vientiane',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).replace(',',''));put('rTable',o.table_number);paper.querySelector('#rTable').parentElement.classList.remove('is-takeaway');renderReceiptItems(paper.querySelector('#rItems'),items);put('rSubtotal',money(o.subtotal));put('rDiscount',money(o.discount));put('rVatLabel',o.vat_rate!=null&&Number.isFinite(Number(o.vat_rate))?`VAT (${Number(o.vat_rate)}%)`:'VAT');put('rVat',money(o.vat_amount));put('rTotal',money(o.grand_total));setReceiptPaymentQr(paper,true,o.grand_total);return paper;}
+async function batchSnapshot(o,logo){const a=await client.from('orders').select('*').eq('id',o.id).in('status',['open','ready_to_pay']).single();if(a.error)throw a.error;const b=await client.from('order_items').select('*').eq('order_id',o.id).order('created_at');if(b.error)throw b.error;if(!b.data?.length)throw new Error('Empty bill: '+o.table_number);const c=await client.from('orders').select('*').eq('id',o.id).in('status',['open','ready_to_pay']).single();if(c.error)throw c.error;if(JSON.stringify(a.data)!==JSON.stringify(c.data)||Number(c.data.grand_total)!==Number(o.grand_total))throw new Error('Bill changed: '+o.table_number+' — reopen selection');const gross=b.data.reduce((n,x)=>n+Number(x.unit_price)*Number(x.quantity),0);const net=Math.max(0,gross-Number(c.data.discount));const expected=c.data.vat_mode==='inclusive'?net:net*(1+Number(c.data.vat_rate)/100);if(!Number.isFinite(expected)||Math.abs(expected-Number(c.data.grand_total))>1)throw new Error('Bill total mismatch: '+o.table_number);const paper=batchPaper(c.data,b.data);await prepareReceiptPaymentQr(paper);return {order:c.data,html:receiptHtml(paper,logo)};}
 async function batchMarkReady(snapshot){
  const o=snapshot.order;
  const {data,error}=await client.from('orders').update({status:'ready_to_pay'}).eq('id',o.id).eq('updated_at',o.updated_at).eq('status',o.status).select('*').maybeSingle();
