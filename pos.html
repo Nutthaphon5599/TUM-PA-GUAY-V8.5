@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>Tum Pa Guay POS V9.1</title>
-  <link rel="stylesheet" href="pos.css?v=929"><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#062d20">
+  <link rel="stylesheet" href="pos.css?v=931"><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#062d20">
 </head>
 <body>
 <header class="pos-header">
@@ -30,7 +30,12 @@
       <button id="cartToggleBtn" class="cart-toggle" type="button" aria-expanded="false">🧾 <span class="cart-toggle-label">ບິນ</span> <span id="cartCountBadge">0</span><strong id="cartToggleTotal">0 ກີບ</strong></button>
       <div id="saleLayout" class="sale-layout">
         <section class="catalog-panel">
-          <div class="filters"><input id="menuSearch" placeholder="ຄົ້ນຫາເມນູ..."><select id="categoryFilter"><option value="all">ທຸກໝວດ</option></select></div>
+          <div class="filters">
+            <input id="menuSearch" placeholder="ຄົ້ນຫາເມນູ...">
+            <select id="categoryFilter" aria-label="ໝວດ"><option value="all">ທຸກໝວດ</option></select>
+            <button id="categoryToggle" class="category-toggle" type="button" aria-expanded="false" aria-controls="categoryOptions" hidden><span class="category-current"><small>ໝວດ</small><strong id="categoryCurrent">ທຸກໝວດ</strong></span><span class="category-chevron" aria-hidden="true"></span></button>
+            <div id="categoryOptions" class="category-options" role="group" aria-label="ເລືອກໝວດ" hidden></div>
+          </div>
           <div id="menuGrid" class="menu-grid"></div>
         </section>
         <aside id="cartPanel" class="cart-panel">
@@ -119,5 +124,5 @@
     <div class="receipt-totals"><p><span>Subtotal</span><b id="rSubtotal"></b></p><p><span>Discount</span><b id="rDiscount"></b></p><p><span id="rVatLabel">VAT</span><b id="rVat"></b></p><p class="grand"><span>Grand Total</span><b id="rTotal"></b></p></div><p class="thanks">ຂອບໃຈທີ່ມາອຸດໜູນ • Thank you</p>
   </div>
 </section>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="https://cdn.jsdelivr.net/npm/qz-tray@2.2.5/qz-tray.js"></script><script src="config.js"></script><script src="stability.js"></script><script src="pos.js?v=930"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="https://cdn.jsdelivr.net/npm/qz-tray@2.2.5/qz-tray.js"></script><script src="config.js"></script><script src="stability.js"></script><script src="pos.js?v=931"></script>
 <script>if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("service-worker.js").catch(console.error))}</script></body></html>

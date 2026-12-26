@@ -130,7 +130,46 @@ async function loadRestaurantSettings(){
   $('#vatModeLabel').textContent=restaurantSettings.vat_mode==='inclusive'?'VAT ລວມໃນລາຄາແລ້ວ':'VAT ບວກເພີ່ມທ້າຍບິນ';
 }
 
-function renderCategoryFilter(){const f=$('#categoryFilter');if(!f)return;const old=f.value;f.replaceChildren(new Option('ທຸກໝວດ','all'),...categories.map(c=>new Option(c.name_lo||c.name_th||c.name_en||'Category',c.id)));if([...f.options].some(o=>o.value===old))f.value=old}
+// V9.1 category picker: prioritize drinks without modifying database order.
+function isDrinksCategory(c){
+  const norm=v=>String(v||'').normalize('NFC').trim().toLowerCase().replace(/\s+/g,'');
+  return ['drink','drinks','beverage','beverages'].includes(norm(c.slug)) ||
+    ['ເຄື່ອງດື່ມ','ໝວດເຄື່ອງດື່ມ','เครื่องดื่ม','หมวดเครื่องดื่ม','drink','drinks','beverage','beverages'].some(n=>[c.name_lo,c.name_th,c.name_en].some(v=>norm(v)===n));
+}
+function setCategoryPickerOpen(open,focusToggle=false){
+  const toggle=$('#categoryToggle'),panel=$('#categoryOptions');
+  if(!toggle||!panel)return;
+  panel.hidden=!open;toggle.setAttribute('aria-expanded',String(open));
+  if(focusToggle)toggle.focus({preventScroll:true});
+}
+function syncCategoryPicker(){
+  const f=$('#categoryFilter'),label=$('#categoryCurrent'),panel=$('#categoryOptions');
+  if(!f||!label||!panel)return;
+  label.textContent=f.selectedOptions[0]?.textContent||'ທຸກໝວດ';
+  for(const button of panel.querySelectorAll('button[data-category]')){
+    button.setAttribute('aria-pressed',String(button.dataset.category===f.value));
+  }
+}
+function renderCategoryFilter(){
+  const f=$('#categoryFilter');if(!f)return;
+  const old=f.value,priority=categories.filter(isDrinksCategory),rest=categories.filter(c=>!isDrinksCategory(c));
+  const options=[...priority.map(c=>new Option(c.name_lo||c.name_th||c.name_en||'Category',c.id)),
+    new Option('ທຸກໝວດ','all'),...rest.map(c=>new Option(c.name_lo||c.name_th||c.name_en||'Category',c.id))];
+  f.replaceChildren(...options);
+  f.value=options.some(o=>o.value===old)?old:'all';
+  const toggle=$('#categoryToggle'),panel=$('#categoryOptions');
+  if(toggle&&panel){
+    const frag=document.createDocumentFragment();
+    for(const option of options){
+      const button=document.createElement('button');button.type='button';button.className='category-option';
+      button.dataset.category=option.value;button.textContent=option.textContent;
+      button.onclick=()=>{f.value=option.value;f.dispatchEvent(new Event('change',{bubbles:true}));setCategoryPickerOpen(false,true)};
+      frag.appendChild(button);
+    }
+    panel.replaceChildren(frag);syncCategoryPicker();toggle.hidden=false;f.hidden=true;
+  }
+  if(old!==f.value)renderMenus();
+}
 async function loadCategories(){const {data,error}=await client.from('categories').select('*').eq('active',true).order('sort_order');if(error)throw error;categories=data||[];writeMenuCache();renderCategoryFilter()}
 async function loadMenus(){const {data,error}=await client.from('menu_items').select('id,category_id,name_lo,name_th,name_en,price,image_url,sort_order,categories(name_lo)').eq('available',true).order('sort_order');if(error)throw error;menus=data||[];writeMenuCache();renderMenus()}
 async function loadTables(){
@@ -190,7 +229,14 @@ function renderMenus(){
     grid.replaceChildren(frag);lastMenuRenderKey=key;
   });
 }
-let menuSearchTimer=0;$('#menuSearch').oninput=()=>{clearTimeout(menuSearchTimer);menuSearchTimer=setTimeout(renderMenus,60)};$('#categoryFilter').onchange=renderMenus;
+let menuSearchTimer=0;$('#menuSearch').oninput=()=>{clearTimeout(menuSearchTimer);menuSearchTimer=setTimeout(renderMenus,60)};$('#categoryFilter').onchange=()=>{syncCategoryPicker();renderMenus()};
+const categoryToggle=$('#categoryToggle'),categoryOptions=$('#categoryOptions');
+if(categoryToggle&&categoryOptions){
+  categoryToggle.onclick=()=>setCategoryPickerOpen(categoryOptions.hidden);
+  const onCategoryEscape=e=>{if(e.key==='Escape'&&!categoryOptions.hidden){e.preventDefault();setCategoryPickerOpen(false,true)}};
+  categoryToggle.addEventListener('keydown',onCategoryEscape);
+  categoryOptions.addEventListener('keydown',onCategoryEscape);
+}
 let cartPulseTimer=0;
 function pulseCartButton(){if(!cartToggleBtn)return;clearTimeout(cartPulseTimer);cartToggleBtn.classList.add('cart-pulse');cartPulseTimer=setTimeout(()=>cartToggleBtn.classList.remove('cart-pulse'),380)}
 function addToCart(m){if(orderSaving||tableSwitching)return;let item=cart.find(x=>x.menu_item_id===m.id&&!x.variant);if(item)item.quantity++;else{item={menu_item_id:m.id,item_name:m.name_lo||m.name_th||m.name_en,unit_price:Number(m.price),quantity:1,variant:null,note:''};cart.push(item)}renderCart();revealAddedCartItem(item);if(window.innerWidth<=760)pulseCartButton()}
