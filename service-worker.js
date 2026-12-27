@@ -1,4 +1,4 @@
-const VERSION = "v934-payment-qr";
+const VERSION = "v935-merchant-payment-qr";
 const STATIC_CACHE = `tpg-static-${VERSION}`;
 // Reuse the preceding version’s image cache on upgrades. Menu upload URLs are unique.
 const IMAGE_CACHE = "tpg-images-v931-category-picker";
@@ -6,7 +6,7 @@ const MAX_IMAGE_ENTRIES = 240;
 const CORE = [
   "./", "./index.html", "./admin.html", "./pos.html", "./reports.html",
   "./style.css", "./admin.css?v=927", "./pos.css?v=931", "./reports.css?v=933",
-  "./app.js", "./admin.js?v=932", "./pos.js?v=934", "./reports.js?v=933", "./stability.js",
+  "./app.js", "./admin.js?v=932", "./pos.js?v=935", "./reports.js?v=933", "./stability.js",
   "./config.js", "./logo.png", "./manifest.webmanifest"
 ];
 
